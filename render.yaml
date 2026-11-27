@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: life-os
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: TZ
+        value: America/Mexico_City
+      - key: APP_TIMEZONE
+        value: America/Mexico_City
+      - key: DAILY_NOTIFICATION_TIME
+        value: "07:30"
+      - key: DATABASE_URL
+        sync: false
+      - key: APP_PASSWORD
+        sync: false
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_CHAT_ID
+        sync: false

@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#09090b" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+  <meta name="apple-mobile-web-app-title" content="Life OS" />
+  <meta name="description" content="Life OS — Panel personal minimalista con SQLite local: rendimiento diario, tareas, rutinas, finanzas semanales en MXN y resumen diario por Telegram." />
+  <title>Life OS — Panel Personal</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="apple-touch-icon" sizes="512x512" href="/apple-touch-icon.png" />
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2309090b'/%3E%3Ccircle cx='32' cy='32' r='20' fill='none' stroke='%2327272a' stroke-width='4.5'/%3E%3Ccircle cx='32' cy='32' r='20' fill='none' stroke='%2310b981' stroke-width='4.5' stroke-linecap='round' stroke-dasharray='96 126' transform='rotate(-90 32 32)'/%3E%3Ccircle cx='32' cy='32' r='10' fill='none' stroke='%2334d399' stroke-width='3.2' stroke-linecap='round' stroke-dasharray='46 63' transform='rotate(-90 32 32)'/%3E%3Ccircle cx='32' cy='32' r='3' fill='%23fafafa'/%3E%3C/svg%3E"
+  />
+  <link rel="stylesheet" href="/css/styles.css?v=20261126-cloud" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Mobile Drawer Backdrop -->
+    <div id="sidebar-backdrop" class="sidebar-backdrop" aria-hidden="true"></div>
+
+    <!-- Matte Black Minimalist Left Sidebar (248px) -->
+    <aside class="sidebar" id="sidebar" aria-label="Menú lateral">
+      <div class="sidebar-brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="32" height="32" viewBox="0 0 36 36" fill="none">
+            <rect width="36" height="36" rx="9" fill="#121214" stroke="#27272a" stroke-width="1.2" />
+            <circle cx="18" cy="18" r="11" stroke="#27272a" stroke-width="2.8" />
+            <circle cx="18" cy="18" r="11" stroke="#10b981" stroke-width="2.8" stroke-linecap="round" stroke-dasharray="52 70" transform="rotate(-90 18 18)" />
+            <circle cx="18" cy="18" r="5.6" stroke="#34d399" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="25 36" transform="rotate(-90 18 18)" />
+            <circle cx="18" cy="18" r="2" fill="#fafafa" />
+          </svg>
+        </div>
+        <div class="brand-copy">
+          <span class="brand-name">Life OS</span>
+          <span class="brand-sub">Personal · MXN</span>
+        </div>
+        <button id="sidebar-close-btn" class="btn btn-ghost btn-icon sidebar-close-btn" type="button" aria-label="Cerrar menú">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <line x1="18" y1="6" x2="6" y2="18" />
+            <line x1="6" y1="6" x2="18" y2="18" />
+          </svg>
+        </button>
+      </div>
+
+      <nav class="sidebar-nav" aria-label="Vistas principales">
+        <button class="nav-item active" type="button" data-view="dashboard">
+          <span class="nav-icon" aria-hidden="true">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="7" height="9" rx="1.6" />
+              <rect x="14" y="3" width="7" height="5" rx="1.6" />
+              <rect x="14" y="12" width="7" height="9" rx="1.6" />
+              <rect x="3" y="16" width="7" height="5" rx="1.6" />
+            </svg>
+          </span>
+          <span class="nav-label">Dashboard</span>
+        </button>
+
+        <button class="nav-item" type="button" data-view="tasks">
+          <span class="nav-icon" aria-hidden="true">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9 11l3 3L22 4" />
+              <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+            </svg>
+          </span>
+          <span class="nav-label">Tareas</span>
+          <span class="nav-badge" id="nav-tasks-count" hidden></span>
+        </button>
+
+        <button class="nav-item" type="button" data-view="routines">
+          <span class="nav-icon" aria-hidden="true">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9" />
+              <polyline points="12 7 12 12 15.5 14" />
+            </svg>
+          </span>
+          <span class="nav-label">Rutinas</span>
+        </button>
+
+        <button class="nav-item" type="button" data-view="finance">
+          <span class="nav-icon" aria-hidden="true">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="12" y1="1" x2="12" y2="23" />
+              <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
+            </svg>
+          </span>
+          <span class="nav-label">Asesor Financiero</span>
+        </button>
+
+        <button class="nav-item" type="button" data-view="profile">
+          <span class="nav-icon" aria-hidden="true">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+              <circle cx="12" cy="7" r="4" />
+            </svg>
+          </span>
+          <span class="nav-label">Mi Perfil</span>
+        </button>
+      </nav>
+
+      <!-- Bottom-Left Direct Profile Card -->
+      <div class="sidebar-footer">
+        <button type="button" id="sidebar-user-card" class="sidebar-user-card" title="Abrir Mi Perfil y Telegram">
+          <span id="sidebar-avatar" class="sidebar-avatar" aria-hidden="true">JV</span>
+          <span class="sidebar-user-meta">
+            <strong id="sidebar-user-name" class="sidebar-user-name">Jaziel Valenzuela</strong>
+            <span id="sidebar-notif-summary" class="sidebar-notif-summary">Telegram · 07:30</span>
+          </span>
+        </button>
+        <button type="button" id="logout-btn" class="btn btn-ghost btn-sm sidebar-logout-btn" hidden>
+          Bloquear sesión
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Right Column -->
+    <div class="main-wrapper">
+      <!-- Clean Minimalist Top Header (Zero Search Bar) -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="mobile-menu-btn" class="btn btn-ghost btn-icon mobile-menu-btn" type="button" aria-label="Abrir menú de navegación">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <line x1="3" y1="6" x2="21" y2="6" />
+              <line x1="3" y1="12" x2="21" y2="12" />
+              <line x1="3" y1="18" x2="21" y2="18" />
+            </svg>
+          </button>
+          <div class="topbar-heading">
+            <h1 id="header-greeting" class="header-greeting">Bienvenido, Jaziel Valenzuela</h1>
+            <p id="today-date" class="today-date">Cargando fecha…</p>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <button id="quick-add-btn" class="btn btn-primary btn-sm" type="button" title="Agregar tarea o movimiento">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true">
+              <line x1="12" y1="5" x2="12" y2="19" />
+              <line x1="5" y1="12" x2="19" y2="12" />
+            </svg>
+            <span>Rápido</span>
+          </button>
+
+          <button id="header-profile-btn" class="header-profile-btn" type="button" title="Ir a Mi Perfil">
+            <span id="header-avatar" class="header-avatar" aria-hidden="true">JV</span>
+            <span id="header-user-name" class="header-user-name">Jaziel Valenzuela</span>
+          </button>
+        </div>
+      </header>
+
+      <main id="app-content" class="app-content" role="main">
+        <div class="card loading-state">
+          <div class="spinner" aria-hidden="true"></div>
+          <p>Cargando Life OS…</p>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Pantalla de Bloqueo (solo activa si APP_PASSWORD está configurada en el servidor) -->
+  <div id="lock-screen" class="lock-screen" hidden aria-modal="true" role="dialog" aria-labelledby="lock-title">
+    <div class="lock-card">
+      <div class="lock-logo" aria-hidden="true">
+        <svg width="46" height="46" viewBox="0 0 36 36" fill="none">
+          <rect width="36" height="36" rx="9" fill="#09090b" stroke="#27272a" stroke-width="1.2" />
+          <circle cx="18" cy="18" r="11" stroke="#27272a" stroke-width="2.8" />
+          <circle cx="18" cy="18" r="11" stroke="#10b981" stroke-width="2.8" stroke-linecap="round" stroke-dasharray="52 70" transform="rotate(-90 18 18)" />
+          <circle cx="18" cy="18" r="5.6" stroke="#34d399" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="25 36" transform="rotate(-90 18 18)" />
+          <circle cx="18" cy="18" r="2" fill="#fafafa" />
+        </svg>
+      </div>
+      <h2 id="lock-title" class="lock-title">Life OS</h2>
+      <p class="lock-subtitle">Ingresa tu PIN o contraseña para acceder a tu panel personal.</p>
+      <form id="lock-form" class="lock-form" autocomplete="on">
+        <input
+          id="lock-password-input"
+          name="password"
+          type="password"
+          class="input lock-input"
+          placeholder="PIN o contraseña"
+          autocomplete="current-password"
+          required
+        />
+        <p id="lock-error" class="lock-error" hidden></p>
+        <button id="lock-submit-btn" type="submit" class="btn btn-primary lock-submit-btn">
+          Desbloquear
+        </button>
+      </form>
+      <p class="lock-hint">Tu sesión quedará guardada automáticamente en este dispositivo.</p>
+    </div>
+  </div>
+
+  <!-- Modals & Toasts -->
+  <div id="modal-root"></div>
+  <div id="toast-root" class="toast-container" aria-live="polite" aria-atomic="true"></div>
+
+  <script type="module" src="/js/app.js?v=20261126-cloud"></script>
+</body>
+</html>
