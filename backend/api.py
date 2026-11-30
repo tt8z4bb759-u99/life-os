@@ -220,6 +220,24 @@ def handle_api_request(
                 extra_headers={"Set-Cookie": auth.build_clear_cookie_header()},
             )
 
+        # Endpoint programado para Vercel Schedules (07:30 AM America/Mexico_City)
+        if path == "/api/cron/daily-digest" and method in ("GET", "POST"):
+            cron_secret = os.environ.get("CRON_SECRET", "").strip()
+            lower_hdrs = {k.lower(): v for k, v in (request_headers or {}).items()}
+            auth_hdr = str(lower_hdrs.get("authorization", "") or "").strip()
+            if not cron_secret or auth_hdr != f"Bearer {cron_secret}":
+                return _json_response(401, {"ok": False, "error": "Unauthorized cron request."})
+            if notifications_mod is None:
+                return _json_response(503, {"ok": False, "error": "Módulo de notificaciones no disponible."})
+            today_iso = db._today_iso()
+            raw_settings = db.get_all_settings()
+            if (raw_settings.get("last_digest_sent_date") or "").strip() == today_iso:
+                return _json_response(200, {"ok": True, "skipped": True, "reason": "already_sent_today"})
+            res = notifications_mod.send_notification(db, channel="telegram", is_test=False)
+            if res.get("ok"):
+                db.set_setting("last_digest_sent_date", today_iso)
+            return _json_response(200 if res.get("ok") else 500, res)
+
         # Protección de todas las rutas /api/* cuando APP_PASSWORD está configurada
         if not auth.is_request_authenticated(request_headers):
             return _json_response(

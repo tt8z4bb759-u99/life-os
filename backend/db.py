@@ -54,6 +54,8 @@ def get_db_path() -> Path:
     custom = os.environ.get("LIFE_OS_DB_PATH", "").strip()
     if custom:
         return Path(custom)
+    if os.environ.get("VERCEL"):
+        return Path("/tmp/life_os.db")
     return DEFAULT_DB_PATH
 
 

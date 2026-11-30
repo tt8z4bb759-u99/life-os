@@ -1,0 +1,23 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "outputDirectory": "static",
+  "functions": {
+    "api/index.py": {
+      "excludeFiles": "{static/**,data/**}"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": "/api/index?__path=$1"
+    }
+  ],
+  "schedules": {
+    "daily-telegram-digest": {
+      "schedule": "30 7 * * *",
+      "timezone": "America/Mexico_City",
+      "path": "/api/cron/daily-digest",
+      "requestMethod": "GET"
+    }
+  }
+}
