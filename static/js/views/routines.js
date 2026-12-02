@@ -10,12 +10,13 @@ import {
   showToast,
 } from '/js/api.js';
 import { renderCompactProgressRing, renderEmeraldBarChart } from '/js/dataviz.js';
-import { animateProgressCard, triggerClassAnim } from '/js/motion.js';
+import { animateProgressCard, flipReorderList, triggerClassAnim } from '/js/motion.js';
 import { openSheet } from '/js/sheet.js';
 import { notify, refreshRoutines, store } from '/js/state.js';
 
 const ROUTINE_CATEGORIES = ['Salud', 'Enfoque', 'Lectura', 'Finanzas', 'Bienestar', 'Personal'];
 const ALL_DAYS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
+const DAY_KEYS_JS = ['dom', 'lun', 'mar', 'mie', 'jue', 'vie', 'sab'];
 
 function parseDays(days) {
   if (Array.isArray(days)) return days;
@@ -33,11 +34,148 @@ function parseDays(days) {
   return [...ALL_DAYS];
 }
 
-function isCompletedToday(routine) {
+function normalizeDayKey(dayStr) {
+  return String(dayStr || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase()
+    .slice(0, 3);
+}
+
+export function isCompletedToday(routine) {
   return Boolean(routine?.completed_today ?? routine?.done_today ?? routine?.completed);
 }
 
-function openRoutineSheet(existingRoutine = null) {
+export function isRoutineForToday(routine, date = new Date()) {
+  const days = parseDays(routine?.days);
+  if (!days.length) return true;
+  const todayKey = DAY_KEYS_JS[date.getDay()];
+  const normalized = days.map(normalizeDayKey).filter(Boolean);
+  if (!normalized.length) return true;
+  return normalized.includes(todayKey);
+}
+
+export function sortRoutinesForList(routines = []) {
+  return [...routines].sort((a, b) => {
+    const da = isCompletedToday(a);
+    const db = isCompletedToday(b);
+    if (da !== db) return da ? 1 : -1;
+    const ta = String(a?.schedule_time || '99:99');
+    const tb = String(b?.schedule_time || '99:99');
+    if (ta !== tb) return ta.localeCompare(tb);
+    return Number(a?.id || 0) - Number(b?.id || 0);
+  });
+}
+
+function buildRoutineMetaLine(routine) {
+  const streak = Number(routine?.streak || 0);
+  const timeStr = routine?.schedule_time ? formatTime12h(routine.schedule_time) : 'Sin hora';
+  return `${timeStr} · ${routine?.category || 'Personal'} · Racha ${streak}d`;
+}
+
+export function renderRoutineRow(routine) {
+  const done = isCompletedToday(routine);
+  const streak = Number(routine?.streak || 0);
+  const meta = buildRoutineMetaLine(routine);
+
+  return `
+    <div class="list-row is-interactive ${done ? 'is-done' : ''}" data-routine-row="${routine.id}">
+      <button
+        type="button"
+        class="check-hitbox"
+        data-routine-toggle="${routine.id}"
+        aria-pressed="${done ? 'true' : 'false'}"
+        aria-label="${done ? 'Desmarcar rutina de hoy' : 'Marcar rutina cumplida hoy'}"
+      >
+        <span class="check-circle ${done ? 'checked' : ''}">
+          <svg class="check-mark" viewBox="0 0 14 14" aria-hidden="true">
+            <polyline points="2.5 7.5 5.5 10.5 11.5 3.5" />
+          </svg>
+        </span>
+      </button>
+      <div class="row-content" data-routine-open="${routine.id}" role="button" tabindex="0">
+        <div class="row-title truncate"><span class="row-title-inner">${escapeHtml(routine?.title || '')}</span></div>
+        <div class="row-meta truncate" data-routine-meta>${escapeHtml(meta)}</div>
+      </div>
+      <div class="row-trailing">
+        ${streak >= 7 ? '<span class="priority-dot" style="background:#D9383A;" title="Racha destacada"></span>' : ''}
+      </div>
+    </div>
+  `;
+}
+
+export function bindRoutineRows(container, { onAfterToggle = null } = {}) {
+  container.querySelectorAll('[data-routine-toggle]').forEach((btn) => {
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const id = Number(btn.getAttribute('data-routine-toggle'));
+      const routine = (store.routines || []).find((r) => Number(r.id) === id);
+      if (!routine) return;
+      const nextDone = !isCompletedToday(routine);
+
+      routine.completed_today = nextDone;
+      routine.done_today = nextDone;
+      routine.streak = Math.max(0, Number(routine.streak || 0) + (nextDone ? 1 : -1));
+
+      const circle = btn.querySelector('.check-circle');
+      const row = btn.closest('[data-routine-row]');
+      const metaEl = row?.querySelector('[data-routine-meta]');
+
+      circle?.classList.toggle('checked', nextDone);
+      triggerClassAnim(circle, nextDone ? 'anim-check' : 'anim-uncheck', 420);
+      if (nextDone) triggerClassAnim(row, 'anim-flash', 460);
+      row?.classList.toggle('is-done', nextDone);
+      btn.setAttribute('aria-pressed', nextDone ? 'true' : 'false');
+      if (metaEl) {
+        metaEl.textContent = buildRoutineMetaLine(routine);
+      }
+
+      if (typeof onAfterToggle === 'function') {
+        onAfterToggle(routine, nextDone, row);
+      }
+
+      if (store.worstCaseMode && id >= 9000) {
+        return;
+      }
+
+      try {
+        await api.toggleRoutine(id);
+        if (isCompletedToday(routine) === nextDone) {
+          await refreshRoutines({ silentRender: true });
+        }
+      } catch {
+        if (isCompletedToday(routine) === nextDone) {
+          routine.completed_today = !nextDone;
+          routine.done_today = !nextDone;
+          routine.streak = Math.max(0, Number(routine.streak || 0) + (nextDone ? -1 : 1));
+          circle?.classList.toggle('checked', !nextDone);
+          row?.classList.toggle('is-done', !nextDone);
+          btn.setAttribute('aria-pressed', !nextDone ? 'true' : 'false');
+          if (metaEl) metaEl.textContent = buildRoutineMetaLine(routine);
+          await refreshRoutines();
+        }
+      }
+    });
+  });
+
+  container.querySelectorAll('[data-routine-open]').forEach((el) => {
+    const open = () => {
+      const id = Number(el.getAttribute('data-routine-open'));
+      const routine = (store.routines || []).find((r) => Number(r.id) === id);
+      if (routine) openRoutineSheet(routine);
+    };
+    el.addEventListener('click', open);
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        open();
+      }
+    });
+  });
+}
+
+export function openRoutineSheet(existingRoutine = null) {
   const isEdit = Boolean(existingRoutine && existingRoutine.id);
   const activeDays = isEdit ? parseDays(existingRoutine.days) : [...ALL_DAYS];
   const initialCategory = String(existingRoutine?.category || 'Salud');
@@ -185,7 +323,7 @@ function openRoutineSheet(existingRoutine = null) {
 }
 
 export function renderRoutines(container) {
-  const routines = store.routines || [];
+  const routines = sortRoutinesForList(store.routines || []);
   const total = routines.length;
   const doneToday = routines.filter(isCompletedToday).length;
   const pct = total > 0 ? Math.round((doneToday / total) * 100) : 0;
@@ -228,39 +366,8 @@ export function renderRoutines(container) {
                <p class="empty-title">Crea tu primera rutina</p>
                <p class="empty-sub">Los hábitos diarios aparecen aquí con su racha.</p>
              </div>`
-          : `<div class="unified-card" aria-label="Lista de rutinas">
-               ${routines
-                 .map((r) => {
-                   const done = isCompletedToday(r);
-                   const streak = Number(r.streak || 0);
-                   const timeStr = r.schedule_time ? formatTime12h(r.schedule_time) : 'Sin hora';
-                   const meta = `${timeStr} · ${r.category || 'Personal'} · Racha ${streak}d`;
-                   return `
-                     <div class="list-row is-interactive ${done ? 'is-done' : ''}" data-routine-row="${r.id}">
-                       <button
-                         type="button"
-                         class="check-hitbox"
-                         data-routine-toggle="${r.id}"
-                         aria-pressed="${done ? 'true' : 'false'}"
-                         aria-label="${done ? 'Desmarcar rutina de hoy' : 'Marcar rutina cumplida hoy'}"
-                       >
-                         <span class="check-circle ${done ? 'checked' : ''}">
-                           <svg class="check-mark" viewBox="0 0 14 14" aria-hidden="true">
-                             <polyline points="2.5 7.5 5.5 10.5 11.5 3.5" />
-                           </svg>
-                         </span>
-                       </button>
-                       <div class="row-content" data-routine-open="${r.id}" role="button" tabindex="0">
-                         <div class="row-title truncate"><span class="row-title-inner">${escapeHtml(r.title || '')}</span></div>
-                         <div class="row-meta truncate" data-routine-meta>${escapeHtml(meta)}</div>
-                       </div>
-                       <div class="row-trailing">
-                         ${streak >= 7 ? '<span class="priority-dot" style="background:#D9383A;" title="Racha destacada"></span>' : ''}
-                       </div>
-                     </div>
-                   `;
-                 })
-                 .join('')}
+          : `<div class="unified-card" id="routines-list-card" aria-label="Lista de rutinas">
+               ${routines.map((r) => renderRoutineRow(r)).join('')}
              </div>`
       }
 
@@ -300,38 +407,16 @@ export function renderRoutines(container) {
   });
 
   const progressCard = container.querySelector('#routines-progress-card');
+  const listCard = container.querySelector('#routines-list-card');
+  let flipTimer = null;
 
-  container.querySelectorAll('[data-routine-toggle]').forEach((btn) => {
-    btn.addEventListener('click', async (e) => {
-      e.stopPropagation();
-      const id = Number(btn.getAttribute('data-routine-toggle'));
-      const routine = routines.find((r) => Number(r.id) === id);
-      if (!routine) return;
-      const nextDone = !isCompletedToday(routine);
-
-      routine.completed_today = nextDone;
-      routine.done_today = nextDone;
-      routine.streak = Math.max(0, Number(routine.streak || 0) + (nextDone ? 1 : -1));
-
-      const circle = btn.querySelector('.check-circle');
-      const row = btn.closest('[data-routine-row]');
-      const metaEl = row?.querySelector('[data-routine-meta]');
-
-      circle?.classList.toggle('checked', nextDone);
-      triggerClassAnim(circle, nextDone ? 'anim-check' : 'anim-uncheck', 420);
-      if (nextDone) triggerClassAnim(row, 'anim-flash', 460);
-      row?.classList.toggle('is-done', nextDone);
-      btn.setAttribute('aria-pressed', nextDone ? 'true' : 'false');
-
-      if (metaEl) {
-        const timeStr = routine.schedule_time ? formatTime12h(routine.schedule_time) : 'Sin hora';
-        metaEl.textContent = `${timeStr} · ${routine.category || 'Personal'} · Racha ${routine.streak}d`;
-      }
-
-      const nextTotal = routines.length;
-      const nextDoneCount = routines.filter(isCompletedToday).length;
+  bindRoutineRows(container, {
+    onAfterToggle: () => {
+      const currentRoutines = store.routines || [];
+      const nextTotal = currentRoutines.length;
+      const nextDoneCount = currentRoutines.filter(isCompletedToday).length;
       const nextPct = nextTotal > 0 ? Math.round((nextDoneCount / nextTotal) * 100) : 0;
-      const nextLongest = routines.reduce((m, r) => Math.max(m, Number(r.streak || 0)), 0);
+      const nextLongest = currentRoutines.reduce((m, r) => Math.max(m, Number(r.streak || 0)), 0);
 
       animateProgressCard(progressCard, {
         pct: nextPct,
@@ -339,35 +424,20 @@ export function renderRoutines(container) {
         subtitle: `Mejor racha activa: ${nextLongest} ${nextLongest === 1 ? 'día' : 'días'}`,
       });
 
-      if (store.worstCaseMode && id >= 9000) {
-        return;
-      }
-
-      try {
-        await api.toggleRoutine(id);
-        if (isCompletedToday(routine) === nextDone) {
-          await refreshRoutines({ silentRender: true });
-        }
-      } catch {
-        if (isCompletedToday(routine) === nextDone) {
-          await refreshRoutines();
-        }
-      }
-    });
-  });
-
-  container.querySelectorAll('[data-routine-open]').forEach((el) => {
-    const open = () => {
-      const id = Number(el.getAttribute('data-routine-open'));
-      const routine = routines.find((r) => Number(r.id) === id);
-      if (routine) openRoutineSheet(routine);
-    };
-    el.addEventListener('click', open);
-    el.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        open();
-      }
-    });
+      if (!listCard) return;
+      if (flipTimer) clearTimeout(flipTimer);
+      flipTimer = setTimeout(() => {
+        if (!listCard.isConnected) return;
+        const ordered = sortRoutinesForList(store.routines || []);
+        const rowMap = new Map(
+          Array.from(listCard.querySelectorAll('[data-routine-row]')).map((el) => [
+            Number(el.getAttribute('data-routine-row')),
+            el,
+          ])
+        );
+        const orderedNodes = ordered.map((r) => rowMap.get(Number(r.id))).filter(Boolean);
+        flipReorderList(listCard, orderedNodes, { duration: 340 });
+      }, 260);
+    },
   });
 }

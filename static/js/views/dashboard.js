@@ -17,6 +17,14 @@ import { animateProgressCard, flipReorderList, triggerClassAnim } from '/js/moti
 import { openSheet } from '/js/sheet.js';
 import { formatNotifTimeLabel, refreshNotifications, store } from '/js/state.js';
 import {
+  bindRoutineRows,
+  isCompletedToday,
+  isRoutineForToday,
+  openRoutineSheet,
+  renderRoutineRow,
+  sortRoutinesForList,
+} from '/js/views/routines.js';
+import {
   bindTaskRows,
   isTaskForTodayFrontend,
   openTaskSheet,
@@ -125,28 +133,59 @@ function computeTodayStats() {
   const today = todayIso();
   const allTasks = store.tasks || [];
   const todayTasks = sortTasksForList(allTasks.filter((t) => isTaskForTodayFrontend(t, today)));
-  const totalToday = todayTasks.length;
-  const doneToday = todayTasks.filter((t) => Boolean(t.completed)).length;
+  const totalTasks = todayTasks.length;
+  const doneTasks = todayTasks.filter((t) => Boolean(t.completed)).length;
+  const leftTasks = totalTasks - doneTasks;
+
+  const allRoutines = store.routines || [];
+  const todayRoutines = sortRoutinesForList(allRoutines.filter((r) => isRoutineForToday(r)));
+  const totalRoutines = todayRoutines.length;
+  const doneRoutines = todayRoutines.filter(isCompletedToday).length;
+  const leftRoutines = totalRoutines - doneRoutines;
+
+  const totalToday = totalTasks + totalRoutines;
+  const doneToday = doneTasks + doneRoutines;
   const leftToday = totalToday - doneToday;
   const pct = totalToday > 0 ? Math.round((doneToday / totalToday) * 100) : 0;
-
-  const nextTimed = todayTasks.find((t) => !t.completed && extractDueTimePart(t.due_date));
-  const nextTimeStr = nextTimed ? formatTime12h(extractDueTimePart(nextTimed.due_date)) : '';
 
   let progressTitle = `${doneToday} de ${totalToday} hechas`;
   let progressSub = '';
   if (totalToday === 0) {
-    progressTitle = 'Sin tareas para hoy';
-    progressSub = 'Toca "Agregar tarea" para planear tu día';
+    progressTitle = 'Sin pendientes para hoy';
+    progressSub = 'Agrega una tarea o rutina para empezar';
   } else if (leftToday === 0) {
     progressSub = 'Todo completado por hoy';
-  } else if (nextTimeStr) {
-    progressSub = `${leftToday} ${leftToday === 1 ? 'pendiente' : 'pendientes'} hoy, siguiente ${nextTimeStr}`;
+  } else if (leftTasks > 0 && leftRoutines > 0) {
+    progressSub = `${leftTasks} ${leftTasks === 1 ? 'tarea' : 'tareas'} · ${leftRoutines} ${leftRoutines === 1 ? 'rutina' : 'rutinas'} pendientes`;
+  } else if (leftTasks > 0) {
+    const nextTimedTask = todayTasks.find((t) => !t.completed && extractDueTimePart(t.due_date));
+    const nextTimeStr = nextTimedTask ? formatTime12h(extractDueTimePart(nextTimedTask.due_date)) : '';
+    progressSub = `${leftTasks} ${leftTasks === 1 ? 'tarea pendiente' : 'tareas pendientes'}${nextTimeStr ? ` · sig. ${nextTimeStr}` : ''}`;
   } else {
-    progressSub = `${leftToday} ${leftToday === 1 ? 'pendiente' : 'pendientes'} para hoy`;
+    const nextTimedRoutine = todayRoutines.find((r) => !isCompletedToday(r) && r.schedule_time);
+    const nextTimeStr = nextTimedRoutine ? formatTime12h(nextTimedRoutine.schedule_time) : '';
+    progressSub = `${leftRoutines} ${leftRoutines === 1 ? 'rutina pendiente' : 'rutinas pendientes'}${nextTimeStr ? ` · sig. ${nextTimeStr}` : ''}`;
   }
 
-  return { today, allTasks, todayTasks, totalToday, doneToday, leftToday, pct, progressTitle, progressSub };
+  return {
+    today,
+    allTasks,
+    todayTasks,
+    allRoutines,
+    todayRoutines,
+    totalTasks,
+    doneTasks,
+    leftTasks,
+    totalRoutines,
+    doneRoutines,
+    leftRoutines,
+    totalToday,
+    doneToday,
+    leftToday,
+    pct,
+    progressTitle,
+    progressSub,
+  };
 }
 
 function getVisibleTasksForSegment(seg) {
@@ -163,9 +202,29 @@ function getVisibleTasksForSegment(seg) {
   return todayTasks;
 }
 
+function getVisibleRoutinesForSegment(seg) {
+  if (seg === 'upcoming') return [];
+  const allRoutines = store.routines || [];
+  if (seg === 'all') return sortRoutinesForList(allRoutines);
+  return sortRoutinesForList(allRoutines.filter((r) => isRoutineForToday(r)));
+}
+
 function buildTodaySlotHtml(seg) {
   const visibleTasks = getVisibleTasksForSegment(seg);
+  const visibleRoutines = getVisibleRoutinesForSegment(seg);
+  const doneVisTasks = visibleTasks.filter((t) => Boolean(t.completed)).length;
+  const doneVisRoutines = visibleRoutines.filter(isCompletedToday).length;
+  const showRoutinesSection = seg !== 'upcoming';
+
   return `
+    ${
+      showRoutinesSection
+        ? `<div class="section-kicker-row">
+             <span class="section-kicker">Tareas <span class="section-kicker-meta tabular-nums" id="today-tasks-counter">${doneVisTasks}/${visibleTasks.length}</span></span>
+           </div>`
+        : ''
+    }
+
     ${
       visibleTasks.length === 0
         ? `<div class="unified-card empty-card">
@@ -186,6 +245,37 @@ function buildTodaySlotHtml(seg) {
       </span>
       <span class="add-row-label">Agregar tarea</span>
     </button>
+
+    ${
+      showRoutinesSection
+        ? `
+          <div class="section-kicker-row">
+            <span class="section-kicker">${seg === 'all' ? 'Rutinas' : 'Rutinas de hoy'} <span class="section-kicker-meta tabular-nums" id="today-routines-counter">${doneVisRoutines}/${visibleRoutines.length}</span></span>
+          </div>
+
+          ${
+            visibleRoutines.length === 0
+              ? `<div class="unified-card empty-card">
+                   <p class="empty-title">Sin rutinas programadas para hoy</p>
+                   <p class="empty-sub">Crea un hábito diario desde aquí o en Rutinas.</p>
+                 </div>`
+              : `<div class="unified-card" id="today-routines-card" aria-label="${seg === 'all' ? 'Lista de rutinas' : 'Rutinas de hoy'}">
+                   ${visibleRoutines.map((r) => renderRoutineRow(r)).join('')}
+                 </div>`
+          }
+
+          <button type="button" class="add-row-card" id="today-add-routine-btn">
+            <span class="add-row-icon" aria-hidden="true">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+                <line x1="12" y1="5" x2="12" y2="19" />
+                <line x1="5" y1="12" x2="19" y2="12" />
+              </svg>
+            </span>
+            <span class="add-row-label">Agregar rutina</span>
+          </button>
+        `
+        : ''
+    }
   `;
 }
 
@@ -241,7 +331,7 @@ export function renderDashboard(container) {
         </button>
       </div>
 
-      <!-- 4. Task List & CTA Slot -->
+      <!-- 4. Task & Routine Lists Slot -->
       <div id="today-list-slot">
         ${buildTodaySlotHtml(seg)}
       </div>
@@ -255,7 +345,20 @@ export function renderDashboard(container) {
   const progressCard = container.querySelector('#today-progress-card');
   const bellDot = container.querySelector('#today-bell-dot');
 
-  let flipTimer = null;
+  let taskFlipTimer = null;
+  let routineFlipTimer = null;
+
+  const updateTodaySummaryUI = () => {
+    const nextStats = computeTodayStats();
+    animateProgressCard(progressCard, {
+      pct: nextStats.pct,
+      title: nextStats.progressTitle,
+      subtitle: nextStats.progressSub,
+    });
+    if (bellDot) {
+      bellDot.hidden = !(nextStats.leftToday > 0 || telegramConfigured);
+    }
+  };
 
   const bindSlot = () => {
     if (!listSlot) return;
@@ -271,24 +374,28 @@ export function renderDashboard(container) {
       openTaskSheet(null, defaultDate);
     });
 
+    listSlot.querySelector('#today-add-routine-btn')?.addEventListener('click', () => {
+      openRoutineSheet(null);
+    });
+
     bindTaskRows(listSlot, {
       showDateAlways: currentSeg !== 'today',
       onAfterToggle: () => {
-        const nextStats = computeTodayStats();
-        animateProgressCard(progressCard, {
-          pct: nextStats.pct,
-          title: nextStats.progressTitle,
-          subtitle: nextStats.progressSub,
-        });
-        if (bellDot) {
-          bellDot.hidden = !(nextStats.leftToday > 0 || telegramConfigured);
+        updateTodaySummaryUI();
+
+        const activeSeg = store.todaySegment || 'today';
+        const visibleTasks = getVisibleTasksForSegment(activeSeg);
+        const tasksCounter = listSlot.querySelector('#today-tasks-counter');
+        if (tasksCounter) {
+          const doneCount = visibleTasks.filter((t) => Boolean(t.completed)).length;
+          tasksCounter.textContent = `${doneCount}/${visibleTasks.length}`;
         }
 
         const cardEl = listSlot.querySelector('#today-task-card');
         if (!cardEl) return;
 
-        if (flipTimer) clearTimeout(flipTimer);
-        flipTimer = setTimeout(() => {
+        if (taskFlipTimer) clearTimeout(taskFlipTimer);
+        taskFlipTimer = setTimeout(() => {
           if (!cardEl.isConnected) return;
           const orderedTasks = getVisibleTasksForSegment(store.todaySegment || 'today');
           const rowMap = new Map(
@@ -304,15 +411,52 @@ export function renderDashboard(container) {
         }, 260);
       },
     });
+
+    bindRoutineRows(listSlot, {
+      onAfterToggle: () => {
+        updateTodaySummaryUI();
+
+        const activeSeg = store.todaySegment || 'today';
+        const visibleRoutines = getVisibleRoutinesForSegment(activeSeg);
+        const routinesCounter = listSlot.querySelector('#today-routines-counter');
+        if (routinesCounter) {
+          const doneCount = visibleRoutines.filter(isCompletedToday).length;
+          routinesCounter.textContent = `${doneCount}/${visibleRoutines.length}`;
+        }
+
+        const routineCardEl = listSlot.querySelector('#today-routines-card');
+        if (!routineCardEl) return;
+
+        if (routineFlipTimer) clearTimeout(routineFlipTimer);
+        routineFlipTimer = setTimeout(() => {
+          if (!routineCardEl.isConnected) return;
+          const orderedRoutines = getVisibleRoutinesForSegment(store.todaySegment || 'today');
+          const rowMap = new Map(
+            Array.from(routineCardEl.querySelectorAll('[data-routine-row]')).map((r) => [
+              Number(r.getAttribute('data-routine-row')),
+              r,
+            ])
+          );
+          const orderedNodes = orderedRoutines
+            .map((r) => rowMap.get(Number(r.id)))
+            .filter(Boolean);
+          flipReorderList(routineCardEl, orderedNodes, { duration: 340 });
+        }, 260);
+      },
+    });
   };
 
   container.querySelectorAll('[data-today-seg]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const next = btn.getAttribute('data-today-seg');
       if (!next || store.todaySegment === next) return;
-      if (flipTimer) {
-        clearTimeout(flipTimer);
-        flipTimer = null;
+      if (taskFlipTimer) {
+        clearTimeout(taskFlipTimer);
+        taskFlipTimer = null;
+      }
+      if (routineFlipTimer) {
+        clearTimeout(routineFlipTimer);
+        routineFlipTimer = null;
       }
       store.todaySegment = next;
       const nextIdx = next === 'all' ? 0 : next === 'upcoming' ? 2 : 1;
