@@ -1,14 +1,14 @@
 {
   "name": "Life OS",
   "short_name": "Life OS",
-  "description": "Centro de control personal minimalista con SQLite local: rendimiento diario, tareas, rutinas, finanzas semanales en MXN y resumen diario por Telegram.",
+  "description": "Centro de control personal minimalista: tareas, rutinas, finanzas semanales en MXN y resumen diario por Telegram.",
   "lang": "es",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#09090b",
-  "theme_color": "#10b981",
+  "background_color": "#F7F7F5",
+  "theme_color": "#F7F7F5",
   "categories": ["productivity", "finance", "lifestyle"],
   "icons": [
     {

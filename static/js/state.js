@@ -1,8 +1,8 @@
 /**
- * Life OS — Estado reactivo centralizado (Modo Oscuro Minimalista + Finanzas Semanales MXN + Telegram)
+ * Life OS — Estado Reactivo Centralizado (iOS Mobile-First + Liquid Glass Dock)
  */
 
-import { api, escapeHtml, formatSpanishDateLong, getInitials, todayIso } from '/js/api.js';
+import { api, extractDueDatePart, todayIso } from '/js/api.js';
 
 export const DEFAULT_TASK_CATEGORIES = [
   'Personal',
@@ -13,10 +13,24 @@ export const DEFAULT_TASK_CATEGORIES = [
   'General',
 ];
 
+const VIEW_TAB_INDEX = {
+  dashboard: 0,
+  tasks: 1,
+  routines: 2,
+  finance: 3,
+  profile: 4,
+};
+
 export const store = {
   activeView: 'dashboard',
+  todaySegment: 'today', // 'all' | 'today' | 'upcoming'
+  tasksSegment: 'pending', // 'pending' | 'agenda' | 'done'
+  financeSegment: 'summary', // 'summary' | 'transactions' | 'budgets'
+  chartPeriod: 'weekly', // 'weekly' | 'monthly'
   initialized: false,
-  chartPeriod: 'weekly', // 'weekly' | 'monthly' (Semanal por defecto)
+  authRequired: false,
+  worstCaseMode: false,
+
   dashboard: null,
   tasks: [],
   routines: [],
@@ -32,7 +46,7 @@ export const store = {
       location: 'México',
       bio: '',
       avatar_url: '',
-      avatar_color: '#10b981',
+      avatar_color: '#D9383A',
       currency: 'MXN',
       weekly_salary: 2500,
       weekly_budget_limit: 1500,
@@ -44,17 +58,8 @@ export const store = {
   notifSettings: null,
   notifDigest: null,
   filters: {
-    tasks: {
-      status: 'all',
-      priority: 'all',
-      subject: 'all',
-      query: '',
-    },
-    transactions: {
-      type: 'all',
-      category: 'all',
-      query: '',
-    },
+    tasks: { status: 'all', priority: 'all', subject: 'all', query: '' },
+    transactions: { type: 'all', category: 'all', query: '' },
   },
 };
 
@@ -109,7 +114,7 @@ export function getActiveProfile() {
       location: 'México',
       bio: '',
       avatar_url: '',
-      avatar_color: '#10b981',
+      avatar_color: '#D9383A',
       currency: 'MXN',
       weekly_salary: 2500,
       weekly_budget_limit: 1500,
@@ -118,71 +123,155 @@ export function getActiveProfile() {
   );
 }
 
-function renderAvatarEl(el, profile) {
-  if (!el) return;
-  const fullName = profile.full_name || 'Jaziel Valenzuela';
-  const color = profile.avatar_color || '#10b981';
-  if (profile.avatar_url) {
-    el.style.background = 'transparent';
-    el.innerHTML = `<img src="${escapeHtml(profile.avatar_url)}" alt="${escapeHtml(fullName)}" />`;
-  } else {
-    el.style.background = color;
-    el.textContent = getInitials(fullName);
-  }
-}
-
 export function syncChrome() {
-  const profile = getActiveProfile();
-  const fullName = profile.full_name || 'Jaziel Valenzuela';
-
-  const greetingEl = document.getElementById('header-greeting');
-  if (greetingEl) {
-    greetingEl.textContent = `Bienvenido, ${fullName}`;
+  const tabbar = document.getElementById('liquid-tabbar');
+  if (tabbar) {
+    const idx = VIEW_TAB_INDEX[store.activeView] ?? 0;
+    tabbar.style.setProperty('--active-tab', String(idx));
   }
 
-  const dateEl = document.getElementById('today-date');
-  if (dateEl) {
-    dateEl.textContent = formatSpanishDateLong(new Date());
-  }
+  const today = todayIso();
+  const pendingTodayCount = (store.tasks || []).filter((t) => {
+    if (t.completed) return false;
+    const due = extractDueDatePart(t.due_date);
+    return !due || due <= today;
+  }).length;
 
-  const headerName = document.getElementById('header-user-name');
-  if (headerName) headerName.textContent = fullName;
-
-  const sidebarName = document.getElementById('sidebar-user-name');
-  if (sidebarName) sidebarName.textContent = fullName;
-
-  renderAvatarEl(document.getElementById('header-avatar'), profile);
-  renderAvatarEl(document.getElementById('sidebar-avatar'), profile);
-
-  const pendingTasks = store.tasks.filter((t) => !t.completed).length;
-  const tasksBadge = document.getElementById('nav-tasks-count');
-  if (tasksBadge) {
-    tasksBadge.textContent = pendingTasks > 0 ? String(pendingTasks) : '';
-    tasksBadge.hidden = pendingTasks === 0;
-  }
-
-  const notifTime =
-    store.notifSettings?.settings?.daily_notification_time ||
-    store.notifSettings?.runtime?.daily_notification_time ||
-    store.dashboard?.next_notification_time ||
-    '07:30';
-  const sidebarNotifSummary = document.getElementById('sidebar-notif-summary');
-  if (sidebarNotifSummary) {
-    sidebarNotifSummary.textContent = `Telegram · ${formatNotifTimeLabel(notifTime)}`;
+  const tasksDot = document.getElementById('nav-tasks-dot');
+  if (tasksDot) {
+    tasksDot.hidden = pendingTodayCount === 0;
   }
 }
 
-export function setActiveView(viewName, options = {}) {
-  if (!viewName) return;
+export function setActiveView(viewName) {
+  if (!viewName || !Object.prototype.hasOwnProperty.call(VIEW_TAB_INDEX, viewName)) return;
   store.activeView = viewName;
-  store._pendingScrollTarget = options.scrollTo || null;
   notify('view');
+}
+
+export function setTodaySegment(seg) {
+  if (seg !== 'all' && seg !== 'today' && seg !== 'upcoming') return;
+  store.todaySegment = seg;
+  notify('todaySegment');
+}
+
+export function setTasksSegment(seg) {
+  if (seg !== 'pending' && seg !== 'agenda' && seg !== 'done') return;
+  store.tasksSegment = seg;
+  notify('tasksSegment');
+}
+
+export function setFinanceSegment(seg) {
+  if (seg !== 'summary' && seg !== 'transactions' && seg !== 'budgets') return;
+  store.financeSegment = seg;
+  notify('financeSegment');
 }
 
 export function setChartPeriod(period) {
   if (period !== 'weekly' && period !== 'monthly') return;
   store.chartPeriod = period;
   notify('chartPeriod');
+}
+
+function applyWorstCaseFixture() {
+  const today = todayIso();
+  const d1 = new Date();
+  d1.setDate(d1.getDate() + 2);
+  const futureIso = `${d1.getFullYear()}-${String(d1.getMonth() + 1).padStart(2, '0')}-${String(d1.getDate()).padStart(2, '0')}`;
+
+  store.worstCaseMode = true;
+  store.tasks = [
+    {
+      id: 9901,
+      title: 'Finalizar la presentación ejecutiva trimestral con todos los indicadores clave financieros en MXN y seguimiento de rutinas sin romper el ancho de 375px 🚀',
+      priority: 'alta',
+      subject: 'ProyectosEstratégicosDeIngenieríaYLargoPlazo',
+      due_date: `${today}T17:00`,
+      completed: false,
+    },
+    {
+      id: 9902,
+      title: 'TítuloSinNingúnEspacioParaProbarElTruncadoDeTextoExtremoEnPantallasPequeñasDeiPhoneMiniDe375PixelesSinScrollHorizontal',
+      priority: 'media',
+      subject: 'Trabajo',
+      due_date: `${today}T18:30`,
+      completed: false,
+    },
+    {
+      id: 9903,
+      title: 'A',
+      priority: 'baja',
+      subject: 'Personal',
+      due_date: `${today}T20:00`,
+      completed: true,
+    },
+    {
+      id: 9904,
+      title: 'Preparar auditoría semanal de gastos hormiga y metas de ahorro familiar 🇲🇽',
+      priority: 'alta',
+      subject: 'Finanzas',
+      due_date: `${futureIso}T10:00`,
+      completed: false,
+    },
+  ];
+
+  store.routines = [
+    {
+      id: 9801,
+      title: 'Bloque profundo de ingeniería sin distracciones de redes sociales ni teléfono por 90 minutos seguidos 🔥',
+      category: 'Enfoque',
+      schedule_time: '07:00',
+      days: ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'],
+      streak: 145,
+      completed_today: true,
+    },
+    {
+      id: 9802,
+      title: 'Entrenamiento funcional + hidratación',
+      category: 'Salud',
+      schedule_time: '19:00',
+      days: ['Lun', 'Mié', 'Vie'],
+      streak: 12,
+      completed_today: false,
+    },
+  ];
+
+  store.events = [
+    {
+      id: 9701,
+      title: 'Sesión de revisión semanal de producto con equipo distribuido internacional',
+      start_time: '16:00',
+      end_time: '17:30',
+      category: 'Trabajo',
+      event_date: today,
+    },
+  ];
+
+  store.profileData = {
+    profile: {
+      full_name: 'Jaziel Valenzuela Hernández-Montesinos del Castillo',
+      role_title: 'Lead Mobile Product Designer & Senior Engineer',
+      email: 'jaziel.valenzuela.extremo.sin.espacios@subdominio.corporativo.lifeos.mx',
+      location: 'Ciudad de México, México',
+      bio: '',
+      avatar_url: '',
+      avatar_color: '#D9383A',
+      currency: 'MXN',
+      weekly_salary: 125000,
+      weekly_budget_limit: 99500,
+      weekly_savings_goal: 25500,
+    },
+    stats: {
+      total_tasks_completed: 999,
+      best_streak: 145,
+      current_week_savings: 42350.5,
+      daily_score: 88,
+    },
+    streak_history: (store.profileData?.streak_history?.length
+      ? store.profileData.streak_history
+      : [1, 1, 1, 1, 1, 1, 1]
+    ),
+  };
 }
 
 export async function refreshDashboard() {
@@ -195,7 +284,7 @@ export async function refreshDashboard() {
   return data;
 }
 
-export async function refreshTasks() {
+export async function refreshTasks({ silentRender = false } = {}) {
   const [tasksRes, dashRes, profileRes, digestRes] = await Promise.all([
     api.getTasks(),
     api.getDashboard(),
@@ -206,11 +295,11 @@ export async function refreshTasks() {
   store.dashboard = dashRes;
   if (profileRes) store.profileData = profileRes;
   if (digestRes) store.notifDigest = digestRes;
-  notify('tasks');
+  notify(silentRender ? 'tasks-silent' : 'tasks');
   return store.tasks;
 }
 
-export async function refreshRoutines() {
+export async function refreshRoutines({ silentRender = false } = {}) {
   const [routinesRes, dashRes, profileRes] = await Promise.all([
     api.getRoutines(),
     api.getDashboard(),
@@ -219,7 +308,7 @@ export async function refreshRoutines() {
   store.routines = unwrapList(routinesRes, ['routines', 'items', 'data']);
   store.dashboard = dashRes;
   if (profileRes) store.profileData = profileRes;
-  notify('routines');
+  notify(silentRender ? 'routines-silent' : 'routines');
   return store.routines;
 }
 
@@ -301,6 +390,10 @@ export async function refreshAll() {
   if (results[7].status === 'fulfilled') store.profileData = results[7].value;
   if (results[8].status === 'fulfilled') store.notifSettings = results[8].value;
   if (results[9].status === 'fulfilled') store.notifDigest = results[9].value;
+
+  if (typeof window !== 'undefined' && window.location.search.includes('data=worst')) {
+    applyWorstCaseFixture();
+  }
 
   store.initialized = true;
   notify('all');

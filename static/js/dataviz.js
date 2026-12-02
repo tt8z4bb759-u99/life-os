@@ -1,6 +1,6 @@
 /**
- * Life OS — Dark Minimalist Masculine SVG Data Visualizations
- * Pure offline ES6 module. Zero external dependencies. Matte black + Emerald accent.
+ * Life OS — Light Minimalist SVG Data Visualizations (iOS Coral & Paper Theme)
+ * Pure offline ES6 module. Zero external dependencies.
  */
 
 let _svgUid = 0;
@@ -33,7 +33,7 @@ function getLocalTodayIso() {
 }
 
 /**
- * 1. Format MXN currency cleanly: "$1,200 MXN" or "$2,450.50 MXN".
+ * Format MXN currency cleanly: "$1,200 MXN" or "$2,450.50 MXN".
  */
 export function formatMXN(amount) {
   const num = Number(amount);
@@ -56,8 +56,50 @@ function formatAxisCompact(val) {
 }
 
 /**
- * Monotonic-safe Catmull-Rom to cubic-bezier path builder.
+ * Compact 52x52 SVG progress ring with coral stroke (#D9383A) on #FCEBEB track.
  */
+export function renderCompactProgressRing(
+  percentage = 0,
+  { size = 52, strokeWidth = 5, accent = '#D9383A', track = '#FCEBEB' } = {}
+) {
+  const pct = Math.round(clamp(percentage, 0, 100));
+  const r = (size - strokeWidth) / 2;
+  const cx = size / 2;
+  const cy = size / 2;
+  const circ = 2 * Math.PI * r;
+  const offset = circ * (1 - pct / 100);
+
+  return `
+    <div class="progress-ring-box" style="width:${size}px;height:${size}px;" aria-label="${pct}% completado">
+      <svg class="progress-ring-svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true">
+        <circle
+          cx="${cx}"
+          cy="${cy}"
+          r="${r.toFixed(2)}"
+          fill="none"
+          stroke="${escapeHtml(track)}"
+          stroke-width="${strokeWidth}"
+        />
+        <circle
+          class="ring-progress"
+          cx="${cx}"
+          cy="${cy}"
+          r="${r.toFixed(2)}"
+          fill="none"
+          stroke="${escapeHtml(accent)}"
+          stroke-width="${strokeWidth}"
+          stroke-linecap="round"
+          stroke-dasharray="${circ.toFixed(2)}"
+          stroke-dashoffset="${pct > 0 ? offset.toFixed(2) : circ.toFixed(2)}"
+          ${pct === 0 ? 'opacity="0"' : ''}
+          transform="rotate(-90 ${cx} ${cy})"
+        />
+      </svg>
+      <span class="progress-ring-label tabular-nums">${pct}%</span>
+    </div>
+  `;
+}
+
 function buildSmoothPath(points, baselineY) {
   if (!points || points.length === 0) return '';
   if (points.length === 1) return `M ${points[0].x.toFixed(1)} ${points[0].y.toFixed(1)}`;
@@ -86,18 +128,17 @@ function buildSmoothPath(points, baselineY) {
 }
 
 /**
- * 2. Clean matte-dark vertical rounded-top bar chart with Emerald gradient.
- *    Handles 7-day performance scores OR weekly category expenses cleanly.
+ * Light-theme vertical rounded-top bar chart (7-day consistency or categories).
  */
 export function renderEmeraldBarChart(
   items = [],
-  { valueFormatter = null, maxVal = null, accent = 'emerald', height = 240 } = {}
+  { valueFormatter = null, maxVal = null, accent = 'coral', height = 210 } = {}
 ) {
   const safeItems = Array.isArray(items) ? items : [];
   if (safeItems.length === 0) {
     return `
-      <div class="empty-state empty-state-sm">
-        <p>Sin datos registrados todavía para graficar.</p>
+      <div class="empty-card">
+        <p class="empty-sub">Sin datos registrados todavía para graficar.</p>
       </div>
     `;
   }
@@ -111,7 +152,7 @@ export function renderEmeraldBarChart(
       (it?.date && String(it.date).slice(0, 10) === todayIso);
     return {
       fullLabel: rawLabel,
-      shortLabel: rawLabel.length > 8 ? `${rawLabel.slice(0, 7)}…` : rawLabel,
+      shortLabel: rawLabel.length > 7 ? `${rawLabel.slice(0, 6)}…` : rawLabel,
       val: Math.max(0, val),
       isToday,
       tasksDone: it?.tasks_done,
@@ -119,7 +160,6 @@ export function renderEmeraldBarChart(
     };
   });
 
-  // If items look like 7-day history with dates and none matched todayIso explicitly, highlight last
   let activeIdx = parsed.findIndex((p) => p.isToday);
   if (activeIdx === -1 && safeItems.length > 0 && safeItems[safeItems.length - 1]?.date) {
     activeIdx = safeItems.length - 1;
@@ -138,24 +178,24 @@ export function renderEmeraldBarChart(
       ? valueFormatter
       : (v) => (ceiling === 100 ? `${Math.round(v)}%` : formatAxisCompact(v));
 
-  const vbW = 440;
-  const vbH = Math.max(200, Number(height) || 240);
-  const padL = 48;
-  const padR = 16;
-  const padT = 34;
-  const padB = 36;
+  const vbW = 390;
+  const vbH = Math.max(185, Number(height) || 210);
+  const padL = 44;
+  const padR = 12;
+  const padT = 28;
+  const padB = 32;
   const plotW = vbW - padL - padR;
   const plotH = vbH - padT - padB;
 
-  const gradMain = uid('em-bar');
-  const gradActive = uid('em-bar-active');
+  const gradMain = uid('ios-bar');
+  const gradActive = uid('ios-bar-hi');
 
   const palettes = {
-    emerald: { top: '#34d399', mid: '#10b981', bot: '#059669', hiTop: '#6ee7b7', hiBot: '#10b981' },
-    slate: { top: '#94a3b8', mid: '#64748b', bot: '#475569', hiTop: '#34d399', hiBot: '#059669' },
-    amber: { top: '#fbbf24', mid: '#f59e0b', bot: '#d97706', hiTop: '#fde68a', hiBot: '#f59e0b' },
+    coral: { top: '#FCA5A5', bot: '#F87171', hiTop: '#E54D4F', hiBot: '#D9383A' },
+    emerald: { top: '#E54D4F', bot: '#D9383A', hiTop: '#D9383A', hiBot: '#B91C1C' },
+    slate: { top: '#D4D4D8', bot: '#A1A1AA', hiTop: '#E54D4F', hiBot: '#D9383A' },
   };
-  const pal = palettes[accent] || palettes.emerald;
+  const pal = palettes[accent] || palettes.coral;
 
   const yTicks = [1, 0.5, 0];
   const gridMarkup = yTicks
@@ -168,15 +208,15 @@ export function renderEmeraldBarChart(
           y1="${y.toFixed(1)}"
           x2="${vbW - padR}"
           y2="${y.toFixed(1)}"
-          stroke="${ratio === 0 ? '#3f3f46' : '#27272a'}"
+          stroke="${ratio === 0 ? '#E2E2DE' : '#F0F0EE'}"
           stroke-width="1"
           ${ratio === 0 ? '' : 'stroke-dasharray="3 4"'}
         />
         <text
-          x="${padL - 9}"
+          x="${padL - 8}"
           y="${(y + 3.5).toFixed(1)}"
           text-anchor="end"
-          fill="#71717a"
+          fill="#8E8E93"
           font-size="10.5"
           style="font-variant-numeric: tabular-nums;"
         >${escapeHtml(fmt(tickVal))}</text>
@@ -185,7 +225,7 @@ export function renderEmeraldBarChart(
     .join('');
 
   const slotW = plotW / Math.max(parsed.length, 1);
-  const barW = Math.min(28, Math.max(14, slotW * 0.46));
+  const barW = Math.min(26, Math.max(14, slotW * 0.48));
 
   const barsMarkup = parsed
     .map((item, idx) => {
@@ -198,10 +238,6 @@ export function renderEmeraldBarChart(
       const isHi = idx === activeIdx;
       const formattedVal = fmt(item.val);
 
-      const tipParts = [`${item.fullLabel}: ${formattedVal}`];
-      if (item.tasksDone !== undefined) tipParts.push(`Tareas: ${item.tasksDone}`);
-      if (item.routinesDone !== undefined) tipParts.push(`Rutinas: ${item.routinesDone}`);
-
       const pathD = `
         M ${x.toFixed(1)} ${(padT + plotH).toFixed(1)}
         L ${x.toFixed(1)} ${(y + r).toFixed(1)}
@@ -213,32 +249,32 @@ export function renderEmeraldBarChart(
       `;
 
       return `
-        <g class="emerald-bar-group${isHi ? ' is-active' : ''}">
-          <title>${escapeHtml(tipParts.join(' · '))}</title>
+        <g>
+          <title>${escapeHtml(`${item.fullLabel}: ${formattedVal}`)}</title>
           <rect
             x="${x.toFixed(1)}"
             y="${padT}"
             width="${barW.toFixed(1)}"
             height="${plotH}"
-            rx="5"
-            fill="rgba(255,255,255,0.025)"
+            rx="6"
+            fill="#F7F7F5"
           />
           <path d="${pathD}" fill="url(#${isHi ? gradActive : gradMain})" />
           <text
             x="${cx.toFixed(1)}"
-            y="${Math.max(15, y - 8).toFixed(1)}"
+            y="${Math.max(14, y - 7).toFixed(1)}"
             text-anchor="middle"
-            fill="${isHi ? '#fafafa' : '#a1a1aa'}"
+            fill="${isHi ? '#141414' : '#737373'}"
             font-size="10.5"
             font-weight="${isHi ? '700' : '600'}"
             style="font-variant-numeric: tabular-nums;"
           >${escapeHtml(formattedVal)}</text>
           <text
             x="${cx.toFixed(1)}"
-            y="${vbH - 12}"
+            y="${vbH - 10}"
             text-anchor="middle"
-            fill="${isHi ? '#34d399' : '#a1a1aa'}"
-            font-size="10.5"
+            fill="${isHi ? '#D9383A' : '#737373'}"
+            font-size="11"
             font-weight="${isHi ? '700' : '500'}"
           >${escapeHtml(item.shortLabel)}</text>
         </g>
@@ -253,12 +289,11 @@ export function renderEmeraldBarChart(
         viewBox="0 0 ${vbW} ${vbH}"
         preserveAspectRatio="xMidYMid meet"
         role="img"
-        aria-label="Gráfica de barras de rendimiento"
+        aria-label="Gráfica de barras"
       >
         <defs>
           <linearGradient id="${gradMain}" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stop-color="${pal.top}" />
-            <stop offset="55%" stop-color="${pal.mid}" />
             <stop offset="100%" stop-color="${pal.bot}" />
           </linearGradient>
           <linearGradient id="${gradActive}" x1="0" y1="0" x2="0" y2="1">
@@ -274,8 +309,7 @@ export function renderEmeraldBarChart(
 }
 
 /**
- * 3. Dark minimalist cubic-bezier SVG line/area chart on #121214.
- *    Emerald #10b981 for Ingresos + subtle Crimson #ef4444 for Gastos.
+ * Light minimalist cubic-bezier SVG line/area chart on #FFFFFF card.
  */
 export function renderWeeklyFlowChart(
   series = [],
@@ -284,8 +318,8 @@ export function renderWeeklyFlowChart(
   const safeSeries = Array.isArray(series) ? series : [];
   if (safeSeries.length === 0) {
     return `
-      <div class="empty-state empty-state-sm">
-        <p>Registra ingresos o gastos para visualizar tu flujo semanal en MXN.</p>
+      <div class="empty-card">
+        <p class="empty-sub">Registra ingresos o gastos para visualizar tu flujo en MXN.</p>
       </div>
     `;
   }
@@ -305,19 +339,19 @@ export function renderWeeklyFlowChart(
   const mag = Math.pow(10, Math.floor(Math.log10(rawMax)));
   const niceMax = Math.ceil(rawMax / (mag / 2)) * (mag / 2) || 1000;
 
-  const vbW = 620;
-  const vbH = 254;
-  const padL = 56;
-  const padR = 20;
-  const padT = 22;
-  const padB = 36;
+  const vbW = 400;
+  const vbH = 210;
+  const padL = 46;
+  const padR = 14;
+  const padT = 18;
+  const padB = 32;
   const plotW = vbW - padL - padR;
   const plotH = vbH - padT - padB;
   const baselineY = padT + plotH;
 
-  const areaId = uid('flow-em-area');
-  const primaryColor = '#10b981';
-  const secondaryColor = '#ef4444';
+  const areaId = uid('flow-ios-area');
+  const primaryColor = '#16A34A';
+  const secondaryColor = '#D9383A';
 
   const ySteps = 4;
   const gridMarkup = Array.from({ length: ySteps + 1 }, (_, idx) => {
@@ -330,16 +364,16 @@ export function renderWeeklyFlowChart(
         y1="${y.toFixed(1)}"
         x2="${vbW - padR}"
         y2="${y.toFixed(1)}"
-        stroke="${idx === ySteps ? '#3f3f46' : '#27272a'}"
+        stroke="${idx === ySteps ? '#E2E2DE' : '#F0F0EE'}"
         stroke-width="1"
         ${idx === ySteps ? '' : 'stroke-dasharray="3 4"'}
       />
       <text
-        x="${padL - 10}"
+        x="${padL - 8}"
         y="${(y + 3.5).toFixed(1)}"
         text-anchor="end"
-        fill="#71717a"
-        font-size="10.5"
+        fill="#8E8E93"
+        font-size="10"
         style="font-variant-numeric: tabular-nums;"
       >${escapeHtml(formatAxisCompact(val))}</text>
     `;
@@ -366,12 +400,12 @@ export function renderWeeklyFlowChart(
       (d, i) => `
       <text
         x="${xFor(i).toFixed(1)}"
-        y="${vbH - 12}"
+        y="${vbH - 10}"
         text-anchor="middle"
-        fill="#a1a1aa"
-        font-size="11"
+        fill="#737373"
+        font-size="10.5"
         font-weight="500"
-      >${escapeHtml(d.label.length > 9 ? `${d.label.slice(0, 8)}…` : d.label)}</text>`
+      >${escapeHtml(d.label.length > 7 ? `${d.label.slice(0, 6)}…` : d.label)}</text>`
     )
     .join('');
 
@@ -379,10 +413,7 @@ export function renderWeeklyFlowChart(
     .map(
       (pt) => `
       <g>
-        <circle cx="${pt.x.toFixed(1)}" cy="${pt.y.toFixed(1)}" r="10" fill="transparent">
-          <title>${escapeHtml(`${pt.label} · ${primaryLabel}: ${formatMXN(pt.val)}`)}</title>
-        </circle>
-        <circle cx="${pt.x.toFixed(1)}" cy="${pt.y.toFixed(1)}" r="3.8" fill="#121214" stroke="${primaryColor}" stroke-width="2.4">
+        <circle cx="${pt.x.toFixed(1)}" cy="${pt.y.toFixed(1)}" r="3.5" fill="#FFFFFF" stroke="${primaryColor}" stroke-width="2.2">
           <title>${escapeHtml(`${pt.label} · ${primaryLabel}: ${formatMXN(pt.val)}`)}</title>
         </circle>
       </g>`
@@ -393,10 +424,7 @@ export function renderWeeklyFlowChart(
     .map(
       (pt) => `
       <g>
-        <circle cx="${pt.x.toFixed(1)}" cy="${pt.y.toFixed(1)}" r="10" fill="transparent">
-          <title>${escapeHtml(`${pt.label} · ${secondaryLabel}: ${formatMXN(pt.val)}`)}</title>
-        </circle>
-        <circle cx="${pt.x.toFixed(1)}" cy="${pt.y.toFixed(1)}" r="3.6" fill="#121214" stroke="${secondaryColor}" stroke-width="2.2">
+        <circle cx="${pt.x.toFixed(1)}" cy="${pt.y.toFixed(1)}" r="3.5" fill="#FFFFFF" stroke="${secondaryColor}" stroke-width="2.2">
           <title>${escapeHtml(`${pt.label} · ${secondaryLabel}: ${formatMXN(pt.val)}`)}</title>
         </circle>
       </g>`
@@ -428,7 +456,7 @@ export function renderWeeklyFlowChart(
       >
         <defs>
           <linearGradient id="${areaId}" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="${primaryColor}" stop-opacity="0.24" />
+            <stop offset="0%" stop-color="${primaryColor}" stop-opacity="0.16" />
             <stop offset="100%" stop-color="${primaryColor}" stop-opacity="0.01" />
           </linearGradient>
         </defs>
@@ -438,7 +466,7 @@ export function renderWeeklyFlowChart(
           d="${primaryLine}"
           fill="none"
           stroke="${primaryColor}"
-          stroke-width="2.8"
+          stroke-width="2.5"
           stroke-linecap="round"
           stroke-linejoin="round"
         />
@@ -448,10 +476,10 @@ export function renderWeeklyFlowChart(
                 d="${secondaryLine}"
                 fill="none"
                 stroke="${secondaryColor}"
-                stroke-width="2.4"
+                stroke-width="2.2"
                 stroke-linecap="round"
                 stroke-linejoin="round"
-                stroke-dasharray="5 4"
+                stroke-dasharray="4 4"
               />`
             : ''
         }
@@ -463,167 +491,24 @@ export function renderWeeklyFlowChart(
   `;
 }
 
-/**
- * 4. Minimalist dark concentric rings:
- *    Outer: #10b981 (Score), Middle: #34d399 (Tareas), Inner: #64748b (Rutinas).
- */
-export function renderScoreRings(opts = {}) {
-  const {
-    total = 0,
-    tasksPct,
-    tasks_pct,
-    routinesPct,
-    routines_pct,
-    size = 164,
-  } = opts || {};
-
-  const scoreVal = Math.round(clamp(total, 0, 100));
-  const tasksVal = Math.round(clamp(tasksPct ?? tasks_pct ?? 0, 0, 100));
-  const routinesVal = Math.round(clamp(routinesPct ?? routines_pct ?? 0, 0, 100));
-
-  const vb = 200;
-  const cx = vb / 2;
-  const cy = vb / 2;
-
-  const rings = [
-    { radius: 82, stroke: 11, pct: scoreVal, color: '#10b981', track: '#27272a' },
-    { radius: 64, stroke: 9, pct: tasksVal, color: '#34d399', track: '#222226' },
-    { radius: 48, stroke: 8, pct: routinesVal, color: '#64748b', track: '#1e1e22' },
-  ];
-
-  const circles = rings
-    .map((r) => {
-      const circ = 2 * Math.PI * r.radius;
-      const offset = circ * (1 - r.pct / 100);
-      return `
-        <circle cx="${cx}" cy="${cy}" r="${r.radius}" fill="none" stroke="${r.track}" stroke-width="${r.stroke}" />
-        <circle
-          cx="${cx}"
-          cy="${cy}"
-          r="${r.radius}"
-          fill="none"
-          stroke="${r.color}"
-          stroke-width="${r.stroke}"
-          stroke-linecap="round"
-          stroke-dasharray="${circ.toFixed(2)}"
-          stroke-dashoffset="${r.pct > 0 ? offset.toFixed(2) : circ.toFixed(2)}"
-          ${r.pct === 0 ? 'opacity="0"' : ''}
-          transform="rotate(-90 ${cx} ${cy})"
-          style="transition: stroke-dashoffset 0.65s cubic-bezier(0.22, 1, 0.36, 1);"
-        />`;
-    })
-    .join('');
-
-  return `
-    <div class="score-rings-svg-wrap" style="width:${size}px;height:${size}px;">
-      <svg
-        width="${size}"
-        height="${size}"
-        viewBox="0 0 ${vb} ${vb}"
-        role="img"
-        aria-label="Score hoy ${scoreVal} por ciento. Tareas ${tasksVal} por ciento. Rutinas ${routinesVal} por ciento."
-      >
-        ${circles}
-        <text
-          x="${cx}"
-          y="${cy - 2}"
-          text-anchor="middle"
-          dominant-baseline="central"
-          fill="#fafafa"
-          font-size="31"
-          font-weight="700"
-          style="font-variant-numeric: tabular-nums; letter-spacing: -0.03em;"
-        >${scoreVal}<tspan font-size="14" font-weight="600" fill="#10b981">%</tspan></text>
-        <text
-          x="${cx}"
-          y="${cy + 20}"
-          text-anchor="middle"
-          fill="#71717a"
-          font-size="9"
-          font-weight="700"
-          letter-spacing="1.4"
-        >SCORE HOY</text>
-      </svg>
-    </div>
-  `;
-}
-
-/**
- * 5. Dark minimalist budget / goal progress bar.
- *    Set { isGoal: true } for positive savings/habit goals so >= 100% renders Emerald #10b981.
- */
-export function renderBudgetProgressBar(pct = 0, color = '#10b981', { isGoal = false } = {}) {
+export function renderBudgetProgressBar(pct = 0, color = '#D9383A', { isGoal = false } = {}) {
   const rawPct = Math.max(0, Number(pct) || 0);
   const clamped = Math.min(100, rawPct);
-  let fillColor = escapeHtml(color || '#10b981');
-  let stateClass = 'normal';
+  let fillColor = escapeHtml(color || '#D9383A');
 
   if (isGoal) {
-    if (rawPct >= 100) {
-      fillColor = '#10b981';
-      stateClass = 'success';
-    } else if (rawPct >= 50) {
-      fillColor = escapeHtml(color || '#10b981');
-      stateClass = 'normal';
-    } else {
-      fillColor = '#f59e0b';
-      stateClass = 'warning';
-    }
+    if (rawPct >= 100) fillColor = '#16A34A';
+    else if (rawPct >= 50) fillColor = escapeHtml(color || '#D9383A');
+    else fillColor = '#F59E0B';
   } else {
-    if (rawPct >= 100) {
-      fillColor = '#ef4444';
-      stateClass = 'danger';
-    } else if (rawPct >= 80) {
-      fillColor = '#f59e0b';
-      stateClass = 'warning';
-    }
+    if (rawPct >= 100) fillColor = '#D9383A';
+    else if (rawPct >= 80) fillColor = '#F59E0B';
+    else fillColor = '#141414';
   }
 
   return `
-    <div class="budget-progress ${stateClass}" role="progressbar" aria-valuenow="${Math.round(rawPct)}" aria-valuemin="0" aria-valuemax="100">
+    <div class="budget-progress" role="progressbar" aria-valuenow="${Math.round(rawPct)}" aria-valuemin="0" aria-valuemax="100">
       <div class="budget-progress-fill" style="width:${clamped.toFixed(1)}%;background:${fillColor};"></div>
     </div>
   `;
-}
-
-/**
- * 6. Dark minimalist semantic Spanish countdown pill badge.
- */
-export function renderCountdownBadge(dueDateStr) {
-  if (!dueDateStr || typeof dueDateStr !== 'string' || !dueDateStr.trim()) {
-    return `<span class="countdown-badge muted">Sin fecha</span>`;
-  }
-
-  const trimmed = dueDateStr.trim();
-  const datePart = trimmed.slice(0, 10);
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(datePart);
-
-  let targetDate;
-  if (match) {
-    targetDate = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
-  } else {
-    const parsed = new Date(trimmed);
-    if (Number.isNaN(parsed.getTime())) {
-      return `<span class="countdown-badge muted">Sin fecha</span>`;
-    }
-    targetDate = new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate());
-  }
-
-  const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const diffDays = Math.round((targetDate.getTime() - today.getTime()) / 86400000);
-
-  if (diffDays < 0) {
-    return `<span class="countdown-badge overdue" title="${escapeHtml(datePart)}">Vencida hace ${Math.abs(diffDays)}d</span>`;
-  }
-  if (diffDays === 0) {
-    return `<span class="countdown-badge urgent" title="${escapeHtml(datePart)}">Hoy</span>`;
-  }
-  if (diffDays === 1) {
-    return `<span class="countdown-badge urgent" title="${escapeHtml(datePart)}">Mañana</span>`;
-  }
-  if (diffDays <= 3) {
-    return `<span class="countdown-badge soon" title="${escapeHtml(datePart)}">En ${diffDays} días</span>`;
-  }
-  return `<span class="countdown-badge normal" title="${escapeHtml(datePart)}">En ${diffDays} días</span>`;
 }

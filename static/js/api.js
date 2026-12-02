@@ -1,6 +1,8 @@
 /**
- * Life OS — Cliente API REST (Finanzas Semanales MXN + Telegram Exclusivo)
+ * Life OS — Cliente API REST + Helpers de Tiempo/Formato
  */
+
+import { openSheet, closeSheet } from '/js/sheet.js';
 
 export function escapeHtml(value) {
   if (value === null || value === undefined) return '';
@@ -18,6 +20,49 @@ export function todayIso() {
   const m = String(now.getMonth() + 1).padStart(2, '0');
   const d = String(now.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+export function extractDueDatePart(dueStr) {
+  if (!dueStr) return '';
+  const match = String(dueStr).trim().match(/^(\d{4}-\d{2}-\d{2})/);
+  return match ? match[1] : '';
+}
+
+export function extractDueTimePart(dueStr) {
+  if (!dueStr) return '';
+  const match = String(dueStr).trim().match(/^\d{4}-\d{2}-\d{2}[T ](\d{2}:\d{2})/);
+  return match ? match[1] : '';
+}
+
+export function combineDueDateTime(datePart, timePart) {
+  const d = String(datePart || '').trim();
+  const t = String(timePart || '').trim();
+  if (!d) return '';
+  return t ? `${d}T${t}` : d;
+}
+
+export function formatTime12h(hhmm) {
+  const match = String(hhmm || '').trim().match(/^(\d{1,2}):(\d{2})/);
+  if (!match) return '';
+  const h = Number(match[1]);
+  const m = Number(match[2]);
+  if (Number.isNaN(h) || Number.isNaN(m) || h < 0 || h > 23 || m < 0 || m > 59) return '';
+  const period = h >= 12 ? 'pm' : 'am';
+  const h12 = h % 12 || 12;
+  return `${h12}:${String(m).padStart(2, '0')} ${period}`;
+}
+
+export function formatSpanishDateCompact(date = new Date()) {
+  try {
+    const formatted = new Intl.DateTimeFormat('es-MX', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'short',
+    }).format(date);
+    return formatted.charAt(0).toUpperCase() + formatted.slice(1).replace(/\.$/, '');
+  } catch {
+    return todayIso();
+  }
 }
 
 export function formatSpanishDateLong(date = new Date()) {
@@ -44,7 +89,9 @@ export function formatDateShort(isoStr) {
     return new Intl.DateTimeFormat('es-MX', {
       day: 'numeric',
       month: 'short',
-    }).format(date);
+    })
+      .format(date)
+      .replace(/\.$/, '');
   } catch {
     return `${d}/${m}/${y}`;
   }
@@ -76,22 +123,26 @@ export function getInitials(fullName = 'Jaziel Valenzuela') {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
-export function showToast(message, type = 'info', duration = 3500) {
+export function showToast(message, type = 'info', duration = 3000) {
+  // Keep UI ultra-clean: silence routine success/info confirmations; only show real errors/warnings
+  if (type !== 'error' && type !== 'warning') return;
+
   const root = document.getElementById('toast-root');
   if (!root) return;
 
+  // Never stack multiple banners over the mobile header
+  root.innerHTML = '';
+
   const icons = {
-    success: '✓',
     error: '✕',
     warning: '!',
-    info: 'i',
   };
 
   const toast = document.createElement('div');
   toast.className = `toast toast-${type}`;
   toast.setAttribute('role', 'status');
   toast.innerHTML = `
-    <span class="toast-icon" aria-hidden="true">${icons[type] || icons.info}</span>
+    <span class="toast-icon" aria-hidden="true">${icons[type] || '!'}</span>
     <span class="toast-message">${escapeHtml(message)}</span>
     <button type="button" class="toast-close" aria-label="Cerrar aviso">×</button>
   `;
@@ -110,58 +161,12 @@ export function showToast(message, type = 'info', duration = 3500) {
   }
 }
 
-let activeModalCleanup = null;
-
 export function closeModal() {
-  const root = document.getElementById('modal-root');
-  if (activeModalCleanup) {
-    try {
-      activeModalCleanup();
-    } catch {
-      // ignore cleanup error
-    }
-    activeModalCleanup = null;
-  }
-  if (root) {
-    root.innerHTML = '';
-  }
-  document.body.classList.remove('modal-open');
+  closeSheet();
 }
 
-export function openModal({ title = '', subtitle = '', bodyHtml = '', size = 'md', onMount = null, onClose = null }) {
-  closeModal();
-  const root = document.getElementById('modal-root');
-  if (!root) return null;
-
-  const backdrop = document.createElement('div');
-  backdrop.className = 'modal-backdrop';
-  backdrop.innerHTML = `
-    <div class="modal modal-${escapeHtml(size)}" role="dialog" aria-modal="true" aria-labelledby="modal-title">
-      <div class="modal-header">
-        <div>
-          <h3 class="modal-title" id="modal-title">${escapeHtml(title)}</h3>
-          ${subtitle ? `<p class="modal-subtitle">${escapeHtml(subtitle)}</p>` : ''}
-        </div>
-        <button type="button" class="btn btn-ghost btn-icon modal-close-btn" aria-label="Cerrar">✕</button>
-      </div>
-      <div class="modal-body">${bodyHtml}</div>
-    </div>
-  `;
-
-  backdrop.addEventListener('click', (e) => {
-    if (e.target === backdrop) closeModal();
-  });
-  backdrop.querySelector('.modal-close-btn')?.addEventListener('click', closeModal);
-
-  root.appendChild(backdrop);
-  document.body.classList.add('modal-open');
-  activeModalCleanup = onClose || null;
-
-  const modalEl = backdrop.querySelector('.modal');
-  if (typeof onMount === 'function' && modalEl) {
-    onMount(modalEl, closeModal);
-  }
-  return modalEl;
+export function openModal(opts) {
+  return openSheet(opts);
 }
 
 const AUTH_TOKEN_KEY = 'lifeos_auth_token';
@@ -281,27 +286,23 @@ export const api = {
   logout: () => apiFetch('/api/auth/logout', { method: 'POST', body: {}, silent: true }),
   getDashboard: () => apiFetch('/api/dashboard'),
 
-  // Tareas
   getTasks: () => apiFetch('/api/tasks'),
   createTask: (payload) => apiFetch('/api/tasks', { method: 'POST', body: payload }),
   updateTask: (id, payload) => apiFetch(`/api/tasks/${id}`, { method: 'PATCH', body: payload }),
   deleteTask: (id) => apiFetch(`/api/tasks/${id}`, { method: 'DELETE' }),
 
-  // Rutinas
   getRoutines: () => apiFetch('/api/routines'),
   createRoutine: (payload) => apiFetch('/api/routines', { method: 'POST', body: payload }),
   updateRoutine: (id, payload) => apiFetch(`/api/routines/${id}`, { method: 'PATCH', body: payload }),
   toggleRoutine: (id) => apiFetch(`/api/routines/${id}/toggle`, { method: 'POST', body: {} }),
   deleteRoutine: (id) => apiFetch(`/api/routines/${id}`, { method: 'DELETE' }),
 
-  // Agenda / Eventos
   getEvents: (date = '') =>
     apiFetch(date ? `/api/events?date=${encodeURIComponent(date)}` : '/api/events'),
   createEvent: (payload) => apiFetch('/api/events', { method: 'POST', body: payload }),
   updateEvent: (id, payload) => apiFetch(`/api/events/${id}`, { method: 'PATCH', body: payload }),
   deleteEvent: (id) => apiFetch(`/api/events/${id}`, { method: 'DELETE' }),
 
-  // Finanzas Semanales (MXN)
   getFinanceSummary: () => apiFetch('/api/finance/summary'),
   getTransactions: (params = {}) => apiFetch(`/api/transactions${buildQuery(params)}`),
   createTransaction: (payload) => apiFetch('/api/transactions', { method: 'POST', body: payload }),
@@ -313,11 +314,9 @@ export const api = {
   updateBudgetLimit: (payload) =>
     apiFetch('/api/finance/budget-limit', { method: 'PATCH', body: payload }),
 
-  // Perfil de Usuario (Jaziel Valenzuela)
   getProfile: () => apiFetch('/api/profile'),
   updateProfile: (payload) => apiFetch('/api/profile', { method: 'PATCH', body: payload }),
 
-  // Notificaciones Diarias — Exclusivo Telegram (07:30 AM)
   getNotificationDigest: () => apiFetch('/api/notifications/digest'),
   getNotificationSettings: () => apiFetch('/api/notifications/settings'),
   updateNotifSettings: (payload) =>

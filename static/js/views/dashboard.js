@@ -1,561 +1,330 @@
 /**
- * Life OS — Vista "Dashboard" (Rendimiento Diario Primero · Finanzas Semanales Secundario)
+ * Life OS — Vista Principal "Hoy" (Mobile-First iOS Minimalist + 60fps FLIP)
  */
 
 import {
   api,
   escapeHtml,
+  extractDueDatePart,
+  extractDueTimePart,
+  formatSpanishDateCompact,
+  formatTime12h,
   showToast,
   todayIso,
 } from '/js/api.js';
+import { formatMXN, renderCompactProgressRing } from '/js/dataviz.js';
+import { animateProgressCard, flipReorderList, triggerClassAnim } from '/js/motion.js';
+import { openSheet } from '/js/sheet.js';
+import { formatNotifTimeLabel, refreshNotifications, store } from '/js/state.js';
 import {
-  store,
-  setActiveView,
-  refreshTasks,
-  refreshEvents,
-} from '/js/state.js';
-import {
-  formatMXN,
-  renderEmeraldBarChart,
-  renderScoreRings,
-  renderBudgetProgressBar,
-  renderCountdownBadge,
-} from '/js/dataviz.js';
+  bindTaskRows,
+  isTaskForTodayFrontend,
+  openTaskSheet,
+  renderTaskRow,
+  sortTasksForList,
+} from '/js/views/tasks.js';
 
-const EVENT_CATEGORIES = ['Trabajo', 'Personal', 'Finanzas', 'Salud', 'Enfoque', 'Reunión'];
-
-function getScoreData(dash) {
-  const s = dash?.score || {};
-  return {
-    total: Number(s.total ?? 0),
-    tasksPct: Number(s.tasks_pct ?? 0),
-    routinesPct: Number(s.routines_pct ?? 0),
-    tasksDone: Number(s.tasks_done ?? 0),
-    tasksTotal: Number(s.tasks_total ?? 0),
-    routinesDone: Number(s.routines_done ?? 0),
-    routinesTotal: Number(s.routines_total ?? 0),
-  };
-}
-
-export function renderDashboard(container) {
-  const dash = store.dashboard || {};
-  const score = getScoreData(dash);
-  const wf = dash.weekly_finance || store.finance || {};
-
-  const bestStreak = Number(
-    dash.kpis?.routines_streak?.best_streak ??
-      store.profileData?.stats?.best_streak ??
-      store.routines.reduce((m, r) => Math.max(m, Number(r.streak || 0)), 0)
-  );
-
-  const weeklyPerfRaw = Array.isArray(dash.weekly_performance)
-    ? dash.weekly_performance
-    : Array.isArray(dash.weekly_history)
-      ? dash.weekly_history
+export function openTelegramDigestSheet() {
+  const digest = store.notifDigest || {};
+  const notifTime =
+    store.notifSettings?.settings?.daily_notification_time ||
+    store.notifSettings?.runtime?.daily_notification_time ||
+    store.dashboard?.next_notification_time ||
+    '07:30';
+  const telegramConfigured = Boolean(store.notifSettings?.runtime?.telegram_configured);
+  const topTasks = Array.isArray(digest.top_tasks) ? digest.top_tasks : [];
+  const todayRoutines = Array.isArray(digest.today_routines)
+    ? digest.today_routines
+    : Array.isArray(digest.pending_routines)
+      ? digest.pending_routines
       : [];
-  const weeklyBarItems = weeklyPerfRaw.map((d) => ({
-    label: d.label || d.day || '',
-    value: Number(d.score ?? d.value ?? 0),
-    date: d.date || '',
-  }));
+  const financeBrief = digest.finance_brief || null;
 
-  const urgentTasks = Array.isArray(dash.urgent_tasks) ? dash.urgent_tasks : [];
-  const upcomingTasksCount = Number(dash.upcoming_tasks_count ?? 0);
-  const todayEvents = Array.isArray(dash.today_events)
-    ? dash.today_events
-    : store.events || [];
-
-  // Secondary Weekly Finance summary
-  const weekRangeLabel = wf.week_range_label || 'Semana actual (Lun–Dom)';
-  const weeklyLimit = Number(wf.weekly_budget_limit ?? 1500);
-  const weekExpense = Number(wf.week_expense ?? 0);
-  const budgetRemaining = Number(wf.budget_remaining ?? weeklyLimit - weekExpense);
-  const budgetUsedPct = Number(
-    wf.budget_used_pct ?? (weeklyLimit > 0 ? Math.round((weekExpense / weeklyLimit) * 1000) / 10 : 0)
-  );
-  const dailySafeSpend = Number(wf.daily_safe_spend ?? 0);
-  const projectedSavings = Number(wf.projected_weekly_savings ?? wf.net_weekly_savings ?? 0);
-  const weeklySavingsGoal = Number(wf.weekly_savings_goal ?? 500);
-  const advisorTips = Array.isArray(wf.advisor_tips)
-    ? wf.advisor_tips
-    : Array.isArray(wf.advisor?.alerts)
-      ? wf.advisor.alerts
-      : [];
-
-  container.innerHTML = `
-    <div class="dashboard-view">
-      <!-- SECTION 1 (TOP & LARGEST): Rendimiento Diario y Semanal -->
-      <section class="perf-hero-grid" aria-label="Rendimiento diario y semanal">
-        <article class="card score-card">
-          <div class="card-header">
-            <div>
-              <span class="eyebrow">RENDIMIENTO HOY</span>
-              <h2 class="card-title">Score Diario</h2>
-            </div>
-            <span class="badge ${score.total >= 75 ? 'badge-emerald' : score.total >= 45 ? 'badge-muted' : 'badge-amber'}">
-              ${score.total >= 75 ? 'Excelente ritmo' : score.total >= 45 ? 'En marcha' : 'A impulsar'}
-            </span>
-          </div>
-
-          <div class="score-hero-body">
-            <div class="score-rings-wrap">
-              ${renderScoreRings({
-                total: score.total,
-                tasksPct: score.tasksPct,
-                routinesPct: score.routinesPct,
-                size: 164,
-              })}
-            </div>
-
-            <div class="perf-kpi-strip">
-              <button type="button" class="perf-kpi-tile" data-nav-jump="tasks" style="text-align:left;cursor:pointer;">
-                <span class="perf-kpi-label">Tareas hoy</span>
-                <strong class="perf-kpi-value tabular-nums">${score.tasksDone} / ${score.tasksTotal}</strong>
-                <span class="perf-kpi-sub tabular-nums">${score.tasksPct}% hecho</span>
-              </button>
-
-              <button type="button" class="perf-kpi-tile" data-nav-jump="routines" style="text-align:left;cursor:pointer;">
-                <span class="perf-kpi-label">Rutinas hoy</span>
-                <strong class="perf-kpi-value tabular-nums">${score.routinesDone} / ${score.routinesTotal}</strong>
-                <span class="perf-kpi-sub tabular-nums">${score.routinesPct}% hoy</span>
-              </button>
-
-              <button type="button" class="perf-kpi-tile" data-nav-jump="routines" style="text-align:left;cursor:pointer;">
-                <span class="perf-kpi-label">Mejor racha</span>
-                <strong class="perf-kpi-value tabular-nums text-emerald">🔥 ${bestStreak}d</strong>
-                <span class="perf-kpi-sub">seguidos</span>
-              </button>
-            </div>
-          </div>
-        </article>
-
-        <article class="card">
-          <div class="card-header">
-            <div>
-              <span class="eyebrow">CONSISTENCIA · 7 DÍAS</span>
-              <h2 class="card-title">Rendimiento Semanal</h2>
-            </div>
-            <span class="badge badge-emerald tabular-nums">Hoy ${score.total}%</span>
-          </div>
-          ${renderEmeraldBarChart(weeklyBarItems, {
-            valueFormatter: (v) => `${Math.round(v)}%`,
-            maxVal: 100,
-            accent: 'emerald',
-          })}
-        </article>
-      </section>
-
-      <!-- SECTION 2 (CORE DAILY EXECUTION): Prioridades Urgentes + Agenda de Hoy -->
-      <section class="summary-grid" aria-label="Ejecución diaria">
-        <!-- Prioridades Urgentes -->
-        <article class="card">
-          <div class="card-header">
-            <div>
-              <span class="eyebrow">EJECUCIÓN DIARIA</span>
-              <h2 class="card-title">Prioridades Urgentes</h2>
-            </div>
-            <button type="button" class="btn btn-ghost btn-xs" data-nav-jump="tasks">Ver todas →</button>
-          </div>
-
-          <form class="dash-quick-form" id="dash-quick-task-form">
-            <input
-              type="text"
-              name="title"
-              class="input"
-              placeholder="+ Agregar tarea rápida..."
-              required
-              autocomplete="off"
-            />
-            <select name="priority" class="select" aria-label="Prioridad">
-              <option value="alta">Alta</option>
-              <option value="media" selected>Media</option>
-              <option value="baja">Baja</option>
-            </select>
-            <button type="submit" class="btn btn-primary btn-sm">Agregar</button>
-          </form>
-
-          <div class="dash-task-list">
-            ${
-              urgentTasks.length === 0
-                ? upcomingTasksCount > 0
-                  ? `<div class="empty-state empty-state-sm">
-                      <p>¡Sin tareas pendientes para hoy! Tienes ${upcomingTasksCount} ${upcomingTasksCount === 1 ? 'tarea programada' : 'tareas programadas'} para próximos días en la pestaña Tareas.</p>
-                      <button type="button" class="btn btn-ghost btn-xs" data-nav-jump="tasks">Ver en Tareas →</button>
-                    </div>`
-                  : `<div class="empty-state empty-state-sm"><p>¡Sin tareas pendientes para hoy! Buen ritmo.</p></div>`
-                : urgentTasks
-                    .map(
-                      (task) => `
-                  <div class="dash-task-row ${task.completed ? 'is-completed' : ''}" data-task-id="${task.id}">
-                    <input
-                      type="checkbox"
-                      class="task-checkbox"
-                      data-dash-task-toggle="${task.id}"
-                      ${task.completed ? 'checked' : ''}
-                      aria-label="Completar tarea"
-                    />
-                    <div class="dash-task-main">
-                      <input
-                        type="text"
-                        class="inline-editable dash-task-title"
-                        data-dash-task-title="${task.id}"
-                        data-original="${escapeHtml(task.title)}"
-                        value="${escapeHtml(task.title)}"
-                        aria-label="Editar título de tarea"
-                      />
-                      <div class="dash-task-meta">
-                        <span class="priority-pill ${escapeHtml(task.priority || 'media')}">${escapeHtml(task.priority || 'media')}</span>
-                        <span class="badge badge-muted">${escapeHtml(task.subject || 'Personal')}</span>
-                        ${task.due_date ? renderCountdownBadge(task.due_date) : ''}
-                      </div>
-                    </div>
-                  </div>
-                `
-                    )
-                    .join('')
-            }
-          </div>
-        </article>
-
-        <!-- Agenda de Hoy (Unclipped Start & End Time Inputs) -->
-        <article class="card">
-          <div class="card-header">
-            <div>
-              <span class="eyebrow">BLOQUES DE HOY</span>
-              <h2 class="card-title">Agenda de Hoy</h2>
-            </div>
-            <span class="badge badge-muted tabular-nums">${todayEvents.length} bloques</span>
-          </div>
-
-          <form class="agenda-add-form" id="dash-add-event-form">
-            <div class="agenda-time-group">
-              <input
-                type="time"
-                name="start_time"
-                class="input agenda-time-input tabular-nums"
-                value="10:00"
-                required
-                aria-label="Hora de inicio"
-              />
-              <span class="text-muted">–</span>
-              <input
-                type="time"
-                name="end_time"
-                class="input agenda-time-input tabular-nums"
-                value="11:00"
-                aria-label="Hora de fin"
-              />
-            </div>
-            <input
-              type="text"
-              name="title"
-              class="input agenda-add-title"
-              placeholder="+ Nuevo bloque en la agenda..."
-              required
-              autocomplete="off"
-            />
-            <select name="category" class="select" aria-label="Categoría">
-              ${EVENT_CATEGORIES.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('')}
-            </select>
-            <input
-              type="text"
-              name="location"
-              class="input"
-              style="flex:1 1 120px;"
-              placeholder="Lugar / Nota"
-              autocomplete="off"
-            />
-            <button type="submit" class="btn btn-primary btn-sm">+ Agregar</button>
-          </form>
-
-          <div class="agenda-list">
-            ${
-              todayEvents.length === 0
-                ? `<div class="empty-state empty-state-sm"><p>Tu agenda de hoy está libre. Agrega bloques arriba.</p></div>`
-                : todayEvents
-                    .map(
-                      (ev) => `
-                  <div class="agenda-item" data-event-id="${ev.id}">
-                    <div class="agenda-time-group">
-                      <input
-                        type="time"
-                        class="inline-editable agenda-time-input tabular-nums"
-                        data-event-field="start_time"
-                        data-event-id="${ev.id}"
-                        data-original="${escapeHtml(ev.start_time || '')}"
-                        value="${escapeHtml(ev.start_time || '')}"
-                        aria-label="Hora de inicio"
-                      />
-                      <span class="agenda-time-sep">–</span>
-                      <input
-                        type="time"
-                        class="inline-editable agenda-time-input tabular-nums"
-                        data-event-field="end_time"
-                        data-event-id="${ev.id}"
-                        data-original="${escapeHtml(ev.end_time || '')}"
-                        value="${escapeHtml(ev.end_time || '')}"
-                        aria-label="Hora de fin"
-                      />
-                    </div>
-                    <input
-                      type="text"
-                      class="inline-editable agenda-title-input"
-                      data-event-field="title"
-                      data-event-id="${ev.id}"
-                      data-original="${escapeHtml(ev.title)}"
-                      value="${escapeHtml(ev.title)}"
-                      aria-label="Título del evento"
-                    />
-                    <select
-                      class="inline-select agenda-cat-select"
-                      data-event-field="category"
-                      data-event-id="${ev.id}"
-                      aria-label="Categoría del evento"
-                    >
-                      ${EVENT_CATEGORIES.map(
-                        (cat) =>
-                          `<option value="${escapeHtml(cat)}" ${(ev.category || 'Personal') === cat ? 'selected' : ''}>${escapeHtml(cat)}</option>`
-                      ).join('')}
-                    </select>
-                    <input
-                      type="text"
-                      class="inline-editable agenda-loc-input"
-                      data-event-field="location"
-                      data-event-id="${ev.id}"
-                      data-original="${escapeHtml(ev.location || '')}"
-                      value="${escapeHtml(ev.location || '')}"
-                      placeholder="Ubicación..."
-                      aria-label="Ubicación del evento"
-                    />
-                    <button
-                      type="button"
-                      class="btn btn-danger btn-icon btn-xs"
-                      data-event-delete="${ev.id}"
-                      title="Eliminar evento"
-                      aria-label="Eliminar evento"
-                    >✕</button>
-                  </div>
-                `
-                    )
-                    .join('')
-            }
-          </div>
-        </article>
-      </section>
-
-      <!-- SECTION 3 (SECONDARY BLOCK): Resumen Financiero Semanal (MXN) -->
-      <article class="card secondary-finance-card">
-        <div class="card-header">
-          <div>
-            <span class="eyebrow">FINANZAS SEMANALES · ${escapeHtml(weekRangeLabel)}</span>
-            <h2 class="card-title">Resumen Financiero Semanal (MXN)</h2>
-          </div>
-          <button type="button" class="btn btn-ghost btn-sm" data-nav-jump="finance">Abrir Asesor →</button>
+  openSheet({
+    title: 'Resumen diario Telegram',
+    subtitle: `Programado a las ${formatNotifTimeLabel(notifTime)} (CDMX)`,
+    bodyHtml: `
+      <div class="ios-form">
+        <div class="digest-box">
+          <div class="digest-section-title">Top prioridades</div>
+          ${
+            topTasks.length === 0
+              ? `<p class="digest-item" style="color:var(--text-secondary);">Sin tareas pendientes prioritarias.</p>`
+              : topTasks
+                  .slice(0, 3)
+                  .map((t) => `<p class="digest-item">• ${escapeHtml(t.title || t)}</p>`)
+                  .join('')
+          }
         </div>
 
-        <div class="secondary-finance-metrics">
-          <div class="secondary-metric-box">
-            <span class="form-label">Disponible esta semana</span>
-            <strong class="tabular-nums ${budgetRemaining < 0 ? 'text-danger' : 'text-emerald'}" style="font-size:1.3rem;">
-              ${escapeHtml(formatMXN(budgetRemaining))}
-            </strong>
-            <span class="form-hint tabular-nums">~${escapeHtml(formatMXN(dailySafeSpend))}/día hasta el domingo</span>
-          </div>
-
-          <div class="secondary-metric-box">
-            <span class="form-label">Gastado Lun–Dom</span>
-            <strong class="tabular-nums" style="font-size:1.15rem;color:var(--text-primary);">
-              ${escapeHtml(formatMXN(weekExpense))} <span class="text-muted" style="font-size:0.85rem;font-weight:500;">/ ${escapeHtml(formatMXN(weeklyLimit))}</span>
-            </strong>
-            ${renderBudgetProgressBar(budgetUsedPct, '#10b981')}
-          </div>
-
-          <div class="secondary-metric-box">
-            <span class="form-label">Ahorro semanal proyectado</span>
-            <strong class="tabular-nums ${projectedSavings >= weeklySavingsGoal ? 'text-emerald' : 'text-amber'}" style="font-size:1.2rem;">
-              ${escapeHtml(formatMXN(projectedSavings))}
-            </strong>
-            <span class="form-hint tabular-nums">Meta semanal: ${escapeHtml(formatMXN(weeklySavingsGoal))}</span>
-          </div>
+        <div class="digest-box">
+          <div class="digest-section-title">Rutinas de hoy (${todayRoutines.length})</div>
+          ${
+            todayRoutines.length === 0
+              ? `<p class="digest-item" style="color:var(--text-secondary);">Todas las rutinas completadas.</p>`
+              : todayRoutines
+                  .slice(0, 4)
+                  .map(
+                    (r) =>
+                      `<p class="digest-item">• ${escapeHtml(r.schedule_time ? `${formatTime12h(r.schedule_time)} · ` : '')}${escapeHtml(r.title || '')}</p>`
+                  )
+                  .join('')
+          }
         </div>
 
         ${
-          advisorTips.length > 0
-            ? `
-              <div class="advisor-alerts-list">
-                ${advisorTips
-                  .slice(0, 2)
-                  .map((tip) => {
-                    const sev = tip.severity || 'info';
-                    const icon = sev === 'danger' ? '⚠' : sev === 'warning' ? '⚡' : sev === 'success' ? '✓' : '·';
-                    return `
-                      <div class="advisor-alert ${escapeHtml(sev)}">
-                        <span class="advisor-alert-icon" aria-hidden="true">${icon}</span>
-                        <div class="advisor-alert-body">
-                          <div class="advisor-alert-title">${escapeHtml(tip.title || 'Consejo semanal')}</div>
-                          <p class="advisor-alert-text">${escapeHtml(tip.message || '')}</p>
-                        </div>
-                      </div>
-                    `;
-                  })
-                  .join('')}
-              </div>
-            `
+          financeBrief
+            ? `<div class="digest-box">
+                 <div class="digest-section-title">Finanzas semanales</div>
+                 <p class="digest-item">Disponible: <strong class="tabular-nums">${escapeHtml(formatMXN(financeBrief.budget_remaining ?? 0))}</strong> (~${escapeHtml(formatMXN(financeBrief.daily_safe_spend ?? 0))}/día)</p>
+                 <p class="digest-item" style="color:var(--text-secondary);">Gastado: ${escapeHtml(formatMXN(financeBrief.week_expense ?? 0))} / ${escapeHtml(formatMXN(financeBrief.weekly_budget_limit ?? 0))}</p>
+               </div>`
             : ''
         }
-      </article>
+
+        <div class="sheet-actions">
+          <button type="button" class="btn-coral" id="sheet-send-telegram-btn">
+            ${telegramConfigured ? 'Enviar resumen ahora a Telegram' : 'Probar envío a Telegram'}
+          </button>
+        </div>
+      </div>
+    `,
+    onMount(panel, close) {
+      panel.querySelector('#sheet-send-telegram-btn')?.addEventListener('click', async () => {
+        const btn = panel.querySelector('#sheet-send-telegram-btn');
+        if (btn) {
+          btn.disabled = true;
+          btn.textContent = 'Enviando…';
+        }
+        try {
+          const res = await api.testTelegramNotification({});
+          const tgRes = res?.results?.telegram || res?.telegram || res;
+          if (tgRes?.ok || res?.ok) {
+            await refreshNotifications();
+            close();
+          } else {
+            showToast(
+              tgRes?.error || tgRes?.message || 'Revisa tu configuración de Telegram en Perfil.',
+              'warning'
+            );
+          }
+        } catch {
+          // handled
+        } finally {
+          if (btn) {
+            btn.disabled = false;
+            btn.textContent = 'Enviar resumen ahora a Telegram';
+          }
+        }
+      });
+    },
+  });
+}
+
+function computeTodayStats() {
+  const today = todayIso();
+  const allTasks = store.tasks || [];
+  const todayTasks = sortTasksForList(allTasks.filter((t) => isTaskForTodayFrontend(t, today)));
+  const totalToday = todayTasks.length;
+  const doneToday = todayTasks.filter((t) => Boolean(t.completed)).length;
+  const leftToday = totalToday - doneToday;
+  const pct = totalToday > 0 ? Math.round((doneToday / totalToday) * 100) : 0;
+
+  const nextTimed = todayTasks.find((t) => !t.completed && extractDueTimePart(t.due_date));
+  const nextTimeStr = nextTimed ? formatTime12h(extractDueTimePart(nextTimed.due_date)) : '';
+
+  let progressTitle = `${doneToday} de ${totalToday} hechas`;
+  let progressSub = '';
+  if (totalToday === 0) {
+    progressTitle = 'Sin tareas para hoy';
+    progressSub = 'Toca "Agregar tarea" para planear tu día';
+  } else if (leftToday === 0) {
+    progressSub = 'Todo completado por hoy';
+  } else if (nextTimeStr) {
+    progressSub = `${leftToday} ${leftToday === 1 ? 'pendiente' : 'pendientes'} hoy, siguiente ${nextTimeStr}`;
+  } else {
+    progressSub = `${leftToday} ${leftToday === 1 ? 'pendiente' : 'pendientes'} para hoy`;
+  }
+
+  return { today, allTasks, todayTasks, totalToday, doneToday, leftToday, pct, progressTitle, progressSub };
+}
+
+function getVisibleTasksForSegment(seg) {
+  const { today, allTasks, todayTasks } = computeTodayStats();
+  if (seg === 'all') return sortTasksForList(allTasks);
+  if (seg === 'upcoming') {
+    return sortTasksForList(
+      allTasks.filter((t) => {
+        const due = extractDueDatePart(t.due_date);
+        return due && due > today;
+      })
+    );
+  }
+  return todayTasks;
+}
+
+function buildTodaySlotHtml(seg) {
+  const visibleTasks = getVisibleTasksForSegment(seg);
+  return `
+    ${
+      visibleTasks.length === 0
+        ? `<div class="unified-card empty-card">
+             <p class="empty-title">${seg === 'upcoming' ? 'Sin tareas próximas' : 'Sin tareas en esta vista'}</p>
+             <p class="empty-sub">${seg === 'upcoming' ? 'Las tareas con fecha futura aparecerán aquí.' : 'Agrega una tarea para empezar.'}</p>
+           </div>`
+        : `<div class="unified-card" id="today-task-card" aria-label="Lista de tareas">
+             ${visibleTasks.map((t) => renderTaskRow(t, { showDateAlways: seg !== 'today' })).join('')}
+           </div>`
+    }
+
+    <button type="button" class="add-row-card" id="today-add-task-btn">
+      <span class="add-row-icon" aria-hidden="true">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+          <line x1="12" y1="5" x2="12" y2="19" />
+          <line x1="5" y1="12" x2="19" y2="12" />
+        </svg>
+      </span>
+      <span class="add-row-label">Agregar tarea</span>
+    </button>
+  `;
+}
+
+export function renderDashboard(container) {
+  const stats = computeTodayStats();
+  const seg = store.todaySegment || 'today';
+  const segIndex = seg === 'all' ? 0 : seg === 'upcoming' ? 2 : 1;
+  const telegramConfigured = Boolean(store.notifSettings?.runtime?.telegram_configured);
+  const hasBellDot = stats.leftToday > 0 || telegramConfigured;
+
+  container.innerHTML = `
+    <div class="today-view">
+      <!-- 1. Minimalist Mobile Header -->
+      <header class="ios-header">
+        <div class="ios-header-copy">
+          <p class="ios-date truncate">${escapeHtml(formatSpanishDateCompact(new Date()))}</p>
+          <h1 class="ios-title truncate">Hoy</h1>
+        </div>
+        <button
+          type="button"
+          class="ios-bell-btn"
+          id="today-bell-btn"
+          aria-label="Resumen diario y alertas de Telegram"
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+            <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+          </svg>
+          <span class="ios-bell-dot" id="today-bell-dot" ${hasBellDot ? '' : 'hidden'} aria-hidden="true"></span>
+        </button>
+      </header>
+
+      <!-- 2. Compact Progress Card (kept mounted for live SVG stroke + counter animations) -->
+      <section class="progress-card" id="today-progress-card" aria-label="Progreso de hoy">
+        ${renderCompactProgressRing(stats.pct)}
+        <div class="progress-copy">
+          <h2 class="progress-title truncate">${escapeHtml(stats.progressTitle)}</h2>
+          <p class="progress-sub truncate">${escapeHtml(stats.progressSub)}</p>
+        </div>
+      </section>
+
+      <!-- 3. Animated Segmented Control (kept mounted for smooth sliding pill) -->
+      <div class="segmented-control" id="today-seg-ctrl" role="tablist" aria-label="Filtro de tareas" style="--seg-index:${segIndex};">
+        <div class="segmented-indicator" aria-hidden="true"></div>
+        <button type="button" class="segmented-btn ${seg === 'all' ? 'active' : ''}" data-today-seg="all">
+          Todas
+        </button>
+        <button type="button" class="segmented-btn ${seg === 'today' ? 'active' : ''}" data-today-seg="today">
+          Hoy
+        </button>
+        <button type="button" class="segmented-btn ${seg === 'upcoming' ? 'active' : ''}" data-today-seg="upcoming">
+          Próximas
+        </button>
+      </div>
+
+      <!-- 4. Task List & CTA Slot -->
+      <div id="today-list-slot">
+        ${buildTodaySlotHtml(seg)}
+      </div>
     </div>
   `;
 
-  bindDashboardEvents(container);
-}
+  container.querySelector('#today-bell-btn')?.addEventListener('click', openTelegramDigestSheet);
 
-function bindDashboardEvents(container) {
-  container.querySelectorAll('[data-nav-jump]').forEach((el) => {
-    el.addEventListener('click', () => {
-      const target = el.getAttribute('data-nav-jump');
-      if (target) setActiveView(target);
+  const segCtrl = container.querySelector('#today-seg-ctrl');
+  const listSlot = container.querySelector('#today-list-slot');
+  const progressCard = container.querySelector('#today-progress-card');
+  const bellDot = container.querySelector('#today-bell-dot');
+
+  let flipTimer = null;
+
+  const bindSlot = () => {
+    if (!listSlot) return;
+    const currentSeg = store.todaySegment || 'today';
+
+    listSlot.querySelector('#today-add-task-btn')?.addEventListener('click', () => {
+      let defaultDate = todayIso();
+      if (currentSeg === 'upcoming') {
+        const tmr = new Date();
+        tmr.setDate(tmr.getDate() + 1);
+        defaultDate = `${tmr.getFullYear()}-${String(tmr.getMonth() + 1).padStart(2, '0')}-${String(tmr.getDate()).padStart(2, '0')}`;
+      }
+      openTaskSheet(null, defaultDate);
     });
-  });
 
-  const quickTaskForm = container.querySelector('#dash-quick-task-form');
-  quickTaskForm?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const fd = new FormData(quickTaskForm);
-    const title = String(fd.get('title') || '').trim();
-    if (!title) return;
-    try {
-      await api.createTask({
-        title,
-        priority: String(fd.get('priority') || 'media'),
-        subject: 'Personal',
-        due_date: todayIso(),
-      });
-      showToast('Tarea agregada a tu día', 'success');
-      await refreshTasks();
-    } catch {
-      // handled
-    }
-  });
-
-  container.querySelectorAll('[data-dash-task-toggle]').forEach((checkbox) => {
-    checkbox.addEventListener('change', async () => {
-      const id = Number(checkbox.getAttribute('data-dash-task-toggle'));
-      try {
-        await api.updateTask(id, { completed: checkbox.checked ? 1 : 0 });
-        showToast(checkbox.checked ? 'Tarea completada ✓' : 'Tarea marcada como pendiente', 'success');
-        await refreshTasks();
-      } catch {
-        checkbox.checked = !checkbox.checked;
-      }
-    });
-  });
-
-  container.querySelectorAll('[data-dash-task-title]').forEach((input) => {
-    const saveTitle = async () => {
-      const id = Number(input.getAttribute('data-dash-task-title'));
-      const original = input.getAttribute('data-original') || '';
-      const nextVal = input.value.trim();
-      if (!nextVal) {
-        input.value = original;
-        return;
-      }
-      if (nextVal === original) return;
-      input.setAttribute('data-original', nextVal);
-      try {
-        await api.updateTask(id, { title: nextVal });
-        showToast('Título actualizado', 'success');
-        await refreshTasks();
-      } catch {
-        input.value = original;
-        input.setAttribute('data-original', original);
-      }
-    };
-
-    input.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        input.blur();
-      } else if (e.key === 'Escape') {
-        input.value = input.getAttribute('data-original') || '';
-        input.blur();
-      }
-    });
-    input.addEventListener('blur', saveTitle);
-  });
-
-  const addEventForm = container.querySelector('#dash-add-event-form');
-  addEventForm?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const fd = new FormData(addEventForm);
-    const title = String(fd.get('title') || '').trim();
-    if (!title) return;
-    try {
-      await api.createEvent({
-        title,
-        event_date: todayIso(),
-        start_time: String(fd.get('start_time') || '09:00'),
-        end_time: String(fd.get('end_time') || ''),
-        category: String(fd.get('category') || 'Personal'),
-        location: String(fd.get('location') || '').trim(),
-      });
-      showToast('Bloque agregado a tu agenda', 'success');
-      await refreshEvents();
-    } catch {
-      // handled
-    }
-  });
-
-  container.querySelectorAll('[data-event-field]').forEach((el) => {
-    const field = el.getAttribute('data-event-field');
-    const id = Number(el.getAttribute('data-event-id'));
-    const saveField = async () => {
-      const original = el.getAttribute('data-original');
-      const nextVal = el.value.trim();
-      if (field === 'title' && !nextVal) {
-        el.value = original || '';
-        return;
-      }
-      if (original !== null && nextVal === original) return;
-      el.setAttribute('data-original', nextVal);
-      try {
-        await api.updateEvent(id, { [field]: nextVal });
-        showToast('Agenda actualizada', 'success');
-        await refreshEvents();
-      } catch {
-        if (original !== null) {
-          el.value = original;
-          el.setAttribute('data-original', original);
+    bindTaskRows(listSlot, {
+      showDateAlways: currentSeg !== 'today',
+      onAfterToggle: () => {
+        const nextStats = computeTodayStats();
+        animateProgressCard(progressCard, {
+          pct: nextStats.pct,
+          title: nextStats.progressTitle,
+          subtitle: nextStats.progressSub,
+        });
+        if (bellDot) {
+          bellDot.hidden = !(nextStats.leftToday > 0 || telegramConfigured);
         }
+
+        const cardEl = listSlot.querySelector('#today-task-card');
+        if (!cardEl) return;
+
+        if (flipTimer) clearTimeout(flipTimer);
+        flipTimer = setTimeout(() => {
+          if (!cardEl.isConnected) return;
+          const orderedTasks = getVisibleTasksForSegment(store.todaySegment || 'today');
+          const rowMap = new Map(
+            Array.from(cardEl.querySelectorAll('[data-task-row]')).map((r) => [
+              Number(r.getAttribute('data-task-row')),
+              r,
+            ])
+          );
+          const orderedNodes = orderedTasks
+            .map((t) => rowMap.get(Number(t.id)))
+            .filter(Boolean);
+          flipReorderList(cardEl, orderedNodes, { duration: 340 });
+        }, 260);
+      },
+    });
+  };
+
+  container.querySelectorAll('[data-today-seg]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const next = btn.getAttribute('data-today-seg');
+      if (!next || store.todaySegment === next) return;
+      if (flipTimer) {
+        clearTimeout(flipTimer);
+        flipTimer = null;
       }
-    };
-
-    if (el.tagName === 'SELECT' || el.type === 'time') {
-      el.addEventListener('change', saveField);
-    } else {
-      el.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          el.blur();
-        } else if (e.key === 'Escape') {
-          el.value = el.getAttribute('data-original') || '';
-          el.blur();
-        }
-      });
-      el.addEventListener('blur', saveField);
-    }
-  });
-
-  container.querySelectorAll('[data-event-delete]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const id = Number(btn.getAttribute('data-event-delete'));
-      try {
-        await api.deleteEvent(id);
-        showToast('Bloque eliminado de la agenda', 'info');
-        await refreshEvents();
-      } catch {
-        // handled
+      store.todaySegment = next;
+      const nextIdx = next === 'all' ? 0 : next === 'upcoming' ? 2 : 1;
+      segCtrl?.style.setProperty('--seg-index', String(nextIdx));
+      container.querySelectorAll('[data-today-seg]').forEach((b) => b.classList.toggle('active', b === btn));
+      if (listSlot) {
+        listSlot.innerHTML = buildTodaySlotHtml(next);
+        triggerClassAnim(listSlot, 'panel-swap-in', 260);
+        bindSlot();
       }
     });
   });
+
+  bindSlot();
 }
