@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
-import os
+import mimetypes
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
-from urllib.parse import parse_qsl, urlencode, urlparse
+from urllib.parse import parse_qsl, unquote, urlencode, urlparse
 
 APP_ROOT = Path(__file__).resolve().parent.parent
+STATIC_DIR = (APP_ROOT / "static").resolve()
 if str(APP_ROOT) not in sys.path:
     sys.path.insert(0, str(APP_ROOT))
 
@@ -18,6 +19,20 @@ from backend.api import handle_api_request
 
 _INIT_LOCK = threading.Lock()
 _DB_READY = False
+
+_EXPLICIT_MIMES = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "application/javascript; charset=utf-8",
+    ".mjs": "application/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+    ".webmanifest": "application/json; charset=utf-8",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".svg": "image/svg+xml",
+    ".ico": "image/x-icon",
+}
 
 
 def _ensure_initialized() -> None:
@@ -55,6 +70,44 @@ def _reconstruct_api_path(raw_path: str) -> str:
     return target_path
 
 
+def _serve_static(url_path: str) -> tuple[int, dict[str, str], bytes]:
+    """Serve frontend files safely from STATIC_DIR for GET/HEAD fallback requests."""
+    raw = unquote(urlparse(url_path or "/").path or "/")
+    rel = "index.html" if raw in ("", "/", "/index.html") else raw.lstrip("/")
+
+    try:
+        candidate = (STATIC_DIR / rel).resolve()
+        candidate.relative_to(STATIC_DIR)
+    except (ValueError, OSError):
+        return (
+            404,
+            {"Content-Type": "application/json; charset=utf-8"},
+            b'{"error":"Archivo no encontrado"}',
+        )
+
+    if not candidate.is_file():
+        return (
+            404,
+            {"Content-Type": "application/json; charset=utf-8"},
+            b'{"error":"Archivo no encontrado"}',
+        )
+
+    ext = candidate.suffix.lower()
+    mime = _EXPLICIT_MIMES.get(ext) or mimetypes.guess_type(str(candidate))[0] or "application/octet-stream"
+    if mime.startswith("text/") and "charset=" not in mime:
+        mime = f"{mime}; charset=utf-8"
+
+    cache_control = "no-cache" if ext == ".html" else "public, max-age=300"
+    return (
+        200,
+        {
+            "Content-Type": mime,
+            "Cache-Control": cache_control,
+        },
+        candidate.read_bytes(),
+    )
+
+
 class handler(BaseHTTPRequestHandler):
     def _read_body(self) -> bytes:
         length_header = self.headers.get("Content-Length")
@@ -69,17 +122,22 @@ class handler(BaseHTTPRequestHandler):
         return self.rfile.read(length)
 
     def _dispatch(self, method: str) -> None:
-        _ensure_initialized()
-        raw_body = self._read_body() if method in ("POST", "PATCH", "PUT") else b""
-        headers_dict = {k: v for k, v in self.headers.items()}
         target_path = _reconstruct_api_path(self.path)
+        parsed_path = urlparse(target_path).path or "/"
 
-        status, resp_headers, body = handle_api_request(
-            method=method,
-            raw_path=target_path,
-            raw_body=raw_body,
-            request_headers=headers_dict,
-        )
+        if method in ("GET", "HEAD") and parsed_path != "/api" and not parsed_path.startswith("/api/"):
+            status, resp_headers, body = _serve_static(target_path)
+        else:
+            _ensure_initialized()
+            raw_body = self._read_body() if method in ("POST", "PATCH", "PUT") else b""
+            headers_dict = {k: v for k, v in self.headers.items()}
+            status, resp_headers, body = handle_api_request(
+                method=method,
+                raw_path=target_path,
+                raw_body=raw_body,
+                request_headers=headers_dict,
+            )
+
         self.send_response(status)
         for k, v in resp_headers.items():
             self.send_header(k, v)

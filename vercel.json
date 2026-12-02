@@ -3,7 +3,7 @@
   "outputDirectory": "static",
   "functions": {
     "api/index.py": {
-      "excludeFiles": "{static/**,data/**}"
+      "excludeFiles": "data/**"
     }
   },
   "rewrites": [
